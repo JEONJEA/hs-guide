@@ -142,6 +142,23 @@ $env:GRADLE_USER_HOME = Join-Path (Resolve-Path ..) '.gradle-local'
 
 결과는 `docs/evaluation/results/`에 JSON과 Markdown으로 저장됩니다. 데이터셋 형식, 지표 정의, 현재 기준선과 발견한 문제는 [`docs/evaluation/README.md`](docs/evaluation/README.md)를 참고하세요.
 
+## 프런트엔드 (챗봇 화면)
+
+백엔드를 `8080` 포트로 실행한 뒤 Vite 개발 서버를 띄웁니다. `/api` 요청은 `8080`으로 프록시됩니다.
+
+```powershell
+Set-Location frontend
+npm install
+npm run dev -- --host 127.0.0.1
+```
+
+`http://127.0.0.1:5173`에서 우측 하단 버튼으로 챗봇을 엽니다. `vite 127.0.0.1`처럼 `--host` 없이 주소를 넘기면 루트 폴더로 해석되어 모든 요청이 404가 됩니다.
+
+- 답변 요청은 최대 60초 기다리며, 15초가 넘으면 오래 걸린다는 안내를 표시합니다.
+- 오류는 시간 초과, 연결 오류, 질문 처리 불가(400), 서비스 일시 중단(503)으로 구분해 표시하고, 일시적 오류에는 다시 시도 버튼을 둡니다.
+- `NEEDS_CLARIFICATION` 응답의 `clarification`을 저장해 다음 입력에 함께 보냅니다. "새 질문으로 묻기"를 누르면 보내지 않습니다.
+- 백엔드 없이 화면만 확인할 때는 `frontend/.env.example`을 `.env.local`로 복사하고 `VITE_DEMO_MODE=true`로 바꿉니다. 이때 데모 응답은 출처 없이 "데모 응답"으로 표시됩니다.
+
 ## 백엔드 검증
 
 Windows PowerShell:

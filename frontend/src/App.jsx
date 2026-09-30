@@ -1,4 +1,22 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { ChatRequestError, SLOW_ANSWER_MS, requestAnswer } from "./api/chat.js";
+
+// Demo answers are for designing the screen without a backend. They are never shown unless this flag
+// is set, because they are not grounded in the registered documents.
+const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
+
+const MISSING_FIELD_HINTS = {
+  department: "학과 (예: 컴퓨터공학부, 사복)",
+  admissionYear: "입학 연도 (예: 21학번)",
+};
+
+const ERROR_TITLES = {
+  timeout: "응답 시간 초과",
+  network: "연결 오류",
+  bad_request: "질문을 처리할 수 없음",
+  unavailable: "서비스 일시 중단",
+  server: "서버 오류",
+};
 
 const EXAMPLE_QUESTIONS = [
   "일반휴학은 최대 몇 학기까지 가능한가요?",
@@ -6,23 +24,6 @@ const EXAMPLE_QUESTIONS = [
   "성적 이의신청은 어떻게 하나요?",
 ];
 
-const DEMO_RESPONSES = {
-  "일반휴학은 최대 몇 학기까지 가능한가요?": {
-    answer:
-      "일반휴학은 재학 중 통산 6학기까지 가능합니다. 다만, 한 번에 신청할 수 있는 기간과 군휴학·질병휴학 등 별도 휴학은 적용 기준이 다를 수 있어요.",
-    sources: [{ document: "휴학 안내", pageStart: 1, pageEnd: 1 }],
-  },
-  "2023학번 졸업학점을 알려주세요": {
-    answer:
-      "졸업학점은 소속 학과에 따라 달라질 수 있어요. 정확히 확인할 수 있도록 학과를 함께 알려주세요. 예: ‘2023학번 컴퓨터공학부 졸업학점’",
-    sources: [],
-  },
-  "성적 이의신청은 어떻게 하나요?": {
-    answer:
-      "성적 이의신청은 성적 열람 및 정정 기간에 담당 교과목 교수님께 문의해 진행합니다. 학기별 정확한 기간은 학사 공지를 함께 확인해 주세요.",
-    sources: [{ document: "시험 및 성적 안내", pageStart: 2, pageEnd: 2 }],
-  },
-};
 
 function SparkleIcon() {
   return (
@@ -94,16 +95,66 @@ function SourceCard({ source }) {
   );
 }
 
-function Message({ message }) {
+function Message({ message, isActiveClarification, onRetry, onStartNewQuestion }) {
   if (message.role === "user") {
     return <div className="message message--user">{message.text}</div>;
   }
+
+  if (message.kind === "error") {
+    return (
+      <div className="assistant-message">
+        <BotAvatar small />
+        <div className="assistant-message__content">
+          <div className="message message--assistant message--error" role="alert">
+            <span className="message__label">{ERROR_TITLES[message.error.kind] ?? "오류"}</span>
+            {message.text}
+            {message.error.traceId && <small className="message__trace">문의 시 추적 ID: {message.error.traceId}</small>}
+          </div>
+          {message.retry && (
+            <button className="message-action" type="button" onClick={() => onRetry(message)}>
+              다시 시도
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const statusClass = {
+    INSUFFICIENT_EVIDENCE: " message--notice",
+    NEEDS_CLARIFICATION: " message--clarify",
+  }[message.status] ?? "";
 
   return (
     <div className="assistant-message">
       <BotAvatar small />
       <div className="assistant-message__content">
-        <div className="message message--assistant">{message.text}</div>
+        <div className={`message message--assistant${statusClass}`}>
+          {message.demo && <span className="message__label">데모 응답 · 실제 문서 검색 결과가 아닙니다</span>}
+          {message.status === "INSUFFICIENT_EVIDENCE" && (
+            <span className="message__label">공식 문서에서 찾지 못했어요</span>
+          )}
+          {message.status === "NEEDS_CLARIFICATION" && <span className="message__label">추가 정보가 필요해요</span>}
+          {message.text}
+          {message.status === "NEEDS_CLARIFICATION" && message.missingFields?.length > 0 && (
+            <ul className="missing-fields">
+              {message.missingFields.map((field) => (
+                <li key={field}>{MISSING_FIELD_HINTS[field] ?? field}</li>
+              ))}
+            </ul>
+          )}
+          {message.status === "INSUFFICIENT_EVIDENCE" && (
+            <small className="message__hint">질문을 더 구체적으로 적거나 학교 홈페이지 학사공지를 확인해 주세요.</small>
+          )}
+        </div>
+        {isActiveClarification && (
+          <div className="clarify-actions">
+            <small>답해 주시면 앞 질문에 이어서 찾아볼게요.</small>
+            <button className="message-action message-action--quiet" type="button" onClick={onStartNewQuestion}>
+              새 질문으로 묻기
+            </button>
+          </div>
+        )}
         {message.sources?.length > 0 && (
           <div className="sources">
             <span className="sources__label">답변 근거</span>
@@ -118,48 +169,46 @@ function Message({ message }) {
 }
 
 function TypingIndicator() {
+  const [isSlow, setIsSlow] = useState(false);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => setIsSlow(true), SLOW_ANSWER_MS);
+    return () => window.clearTimeout(timeoutId);
+  }, []);
+
   return (
-    <div className="assistant-message" aria-label="답변 작성 중">
+    <div className="assistant-message" role="status">
       <BotAvatar small />
-      <div className="typing-indicator" aria-hidden="true">
-        <span />
-        <span />
-        <span />
+      <div className="typing-indicator">
+        <span className="typing-indicator__dots" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </span>
+        <span className="typing-indicator__text">
+          {isSlow ? "답변이 평소보다 오래 걸리고 있어요. 조금만 기다려 주세요" : "공식 문서를 확인하고 있어요"}
+        </span>
       </div>
     </div>
   );
 }
 
-async function requestAnswer(question) {
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 3000);
-
-  try {
-    const response = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, filters: {} }),
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      throw new Error(`요청 실패: ${response.status}`);
-    }
-
-    return response.json();
-  } finally {
-    window.clearTimeout(timeoutId);
-  }
-}
-
-function getDemoAnswer(question) {
-  if (DEMO_RESPONSES[question]) return DEMO_RESPONSES[question];
-
+function demoAnswer() {
   return {
     answer:
-      "지금은 화면 구성을 확인하는 데모 모드예요. 백엔드 서버를 연결하면 등록된 한신대학교 공식 문서를 검색해 근거와 함께 답변합니다.",
+      "백엔드 서버에 연결되지 않아 데모 응답을 표시합니다. 서버를 실행하면 등록된 한신대학교 공식 문서를 검색해 근거와 함께 답변합니다.",
+    status: "ANSWERED",
     sources: [],
   };
+}
+
+function placeholderFor(clarification) {
+  if (!clarification) return "궁금한 내용을 입력해 주세요";
+  const fields = clarification.missingFields ?? [];
+  if (fields.includes("department") && fields.includes("admissionYear")) return "예: 사복 23학번";
+  if (fields.includes("department")) return "학과를 알려주세요 (예: 컴퓨터공학부)";
+  if (fields.includes("admissionYear")) return "학번을 알려주세요 (예: 21학번)";
+  return "궁금한 내용을 입력해 주세요";
 }
 
 function createMessageId() {
@@ -171,6 +220,9 @@ export default function App() {
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [messages, setMessages] = useState([]);
+  // The last NEEDS_CLARIFICATION state, sent back unchanged with the next question (SPEC 6.3).
+  const [pendingClarification, setPendingClarification] = useState(null);
+  const [clarificationMessageId, setClarificationMessageId] = useState(null);
   const inputRef = useRef(null);
   const messageEndRef = useRef(null);
   const titleId = useId();
@@ -193,43 +245,76 @@ export default function App() {
     return () => window.removeEventListener("keydown", handleEscape);
   }, []);
 
-  async function sendMessage(question = input) {
+  async function sendMessage(question = input, { clarification = pendingClarification, isRetry = false } = {}) {
     const cleanQuestion = question.trim();
     if (!cleanQuestion || isLoading) return;
 
-    setInput("");
-    setMessages((current) => [
-      ...current,
-      { id: createMessageId(), role: "user", text: cleanQuestion },
-    ]);
+    if (!isRetry) {
+      setInput("");
+      setMessages((current) => [
+        ...current,
+        { id: createMessageId(), role: "user", text: cleanQuestion },
+      ]);
+    }
     setIsLoading(true);
 
     try {
-      const result = await requestAnswer(cleanQuestion);
+      const result = await requestAnswer({ question: cleanQuestion, clarification });
+      const messageId = createMessageId();
+      const needsClarification = result.status === "NEEDS_CLARIFICATION" && result.clarification;
+      setPendingClarification(needsClarification ? result.clarification : null);
+      setClarificationMessageId(needsClarification ? messageId : null);
       setMessages((current) => [
         ...current,
         {
-          id: createMessageId(),
+          id: messageId,
           role: "assistant",
           text: result.answer,
+          status: result.status,
           sources: result.sources ?? [],
+          missingFields: result.clarification?.missingFields ?? [],
         },
       ]);
-    } catch {
-      await new Promise((resolve) => window.setTimeout(resolve, 500));
-      const demo = getDemoAnswer(cleanQuestion);
-      setMessages((current) => [
-        ...current,
-        {
-          id: createMessageId(),
-          role: "assistant",
-          text: demo.answer,
-          sources: demo.sources,
-        },
-      ]);
+    } catch (error) {
+      // The pending clarification is kept so that retrying continues the same question.
+      const requestError = error instanceof ChatRequestError
+        ? error
+        : new ChatRequestError("server", "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.");
+      const serverUnreachable = requestError.kind === "network" || requestError.kind === "timeout";
+      if (DEMO_MODE && serverUnreachable) {
+        const demo = demoAnswer();
+        setMessages((current) => [
+          ...current,
+          { id: createMessageId(), role: "assistant", text: demo.answer, status: demo.status, sources: [], demo: true },
+        ]);
+      } else {
+        setMessages((current) => [
+          ...current,
+          {
+            id: createMessageId(),
+            role: "assistant",
+            kind: "error",
+            text: requestError.message,
+            error: { kind: requestError.kind, traceId: requestError.traceId },
+            // A rejected question (400) will fail the same way again, so only transient errors retry.
+            retry: requestError.kind === "bad_request" ? null : { question: cleanQuestion, clarification },
+          },
+        ]);
+      }
     } finally {
       setIsLoading(false);
     }
+  }
+
+  function retry(message) {
+    setMessages((current) => current.filter((item) => item.id !== message.id));
+    sendMessage(message.retry.question, { clarification: message.retry.clarification, isRetry: true });
+  }
+
+  function startNewQuestion() {
+    setPendingClarification(null);
+    setClarificationMessageId(null);
+    inputRef.current?.focus();
   }
 
   function handleSubmit(event) {
@@ -295,7 +380,13 @@ export default function App() {
 
           <div className="message-list" aria-live="polite">
             {messages.map((message) => (
-              <Message key={message.id} message={message} />
+              <Message
+                key={message.id}
+                message={message}
+                isActiveClarification={pendingClarification !== null && message.id === clarificationMessageId}
+                onRetry={retry}
+                onStartNewQuestion={startNewQuestion}
+              />
             ))}
             {isLoading && <TypingIndicator />}
             <div ref={messageEndRef} />
@@ -310,7 +401,7 @@ export default function App() {
               id="chat-input"
               ref={inputRef}
               maxLength="1000"
-              placeholder="궁금한 내용을 입력해 주세요"
+              placeholder={placeholderFor(pendingClarification)}
               value={input}
               onChange={(event) => setInput(event.target.value)}
             />
