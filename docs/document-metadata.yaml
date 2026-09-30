@@ -97,3 +97,16 @@
   effectiveFrom: null
   effectiveTo: null
   sourceUrl: https://www.hs.ac.kr/bbs/kor/24/153131/artclView.do
+
+# The local file is byte-identical (SHA-256) to the PDF published by the admissions office.
+- title: 2026학년도 한신대학교 정시 신입생 모집요강
+  originalFileName: 2026_한신대_정시신입생_모집요강.pdf
+  documentType: ADMISSION_GUIDE
+  category: 입학
+  department: null
+  academicYear: 2026
+  admissionYearFrom: 2026
+  admissionYearTo: 2026
+  effectiveFrom: null
+  effectiveTo: null
+  sourceUrl: "https://ent.hs.ac.kr/upload_data/mojib/RF(0)_250910101242.pdf"

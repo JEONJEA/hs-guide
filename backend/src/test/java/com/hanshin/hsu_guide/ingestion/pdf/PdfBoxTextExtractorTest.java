@@ -65,6 +65,34 @@ class PdfBoxTextExtractorTest {
 	}
 
 	@Test
+	void rejects_text_decoded_as_garbled_symbols() throws IOException {
+		// Glyph codes decoded without a Unicode mapping come out as Latin-1 symbols like these.
+		byte[] pdf = createTextPdf(List.of("ÄÑZ³¾ £ÑÊÆ÷ »Á¥¸ ÐÑÎÍ£¤ ÈÌÊ×Ý ÅÆÇ"));
+
+		assertThatThrownBy(() -> extractor.extract(pdf))
+				.isInstanceOf(PdfExtractionException.class)
+				.extracting(exception -> ((PdfExtractionException) exception).failure())
+				.isEqualTo(PdfExtractionFailure.UNREADABLE_TEXT);
+	}
+
+	@Test
+	void accepts_readable_text_with_occasional_symbols() throws IOException {
+		byte[] pdf = createTextPdf(List.of("Tuition 715,000 won × 2 semesters, 12°C café · résumé"));
+
+		assertThat(extractor.extract(pdf)).singleElement()
+				.extracting(ExtractedPage::text)
+				.isEqualTo("Tuition 715,000 won × 2 semesters, 12°C café · résumé");
+	}
+
+	@Test
+	void replaces_control_characters_that_postgres_text_cannot_store() {
+		String normalized = PdfBoxTextExtractor.normalize("접수\u0000사이트\u0007 확인\r\n다음\t줄 \n");
+
+		assertThat(normalized).isEqualTo("접수 사이트  확인\n다음\t줄");
+		assertThat(normalized).doesNotContain("\u0000");
+	}
+
+	@Test
 	void rejects_encrypted_pdf() throws IOException {
 		byte[] pdf = createEncryptedPdf();
 

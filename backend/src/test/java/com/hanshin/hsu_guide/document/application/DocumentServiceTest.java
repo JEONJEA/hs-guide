@@ -115,6 +115,21 @@ class DocumentServiceTest {
 	}
 
 	@Test
+	void records_unreadable_text_as_distinct_failure_reason() {
+		Scenario scenario = new Scenario();
+		scenario.extractionFailure = new PdfExtractionException(
+				PdfExtractionFailure.UNREADABLE_TEXT,
+				"raw extraction detail");
+
+		assertThatThrownBy(() -> scenario.service().register(scenario.file(), metadata()))
+				.isInstanceOf(PdfTextUnavailableException.class)
+				.hasMessage("PDF에서 검색 가능한 텍스트를 추출할 수 없습니다.");
+
+		assertThat(scenario.calls).containsExactly("createProcessing", "extract", "fail");
+		assertThat(scenario.failureReason).isEqualTo("PDF_TEXT_UNREADABLE");
+	}
+
+	@Test
 	void marks_failed_when_embedding_fails() {
 		Scenario scenario = new Scenario();
 		scenario.embeddingFailure = new EmbeddingFailureException(

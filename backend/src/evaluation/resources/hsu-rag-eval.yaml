@@ -121,7 +121,9 @@ cases:
     expectedSources:
       - { document: "장학제도 안내", pages: [2], group: restart }
       - { document: "2026 한신대학교 신·편입생 대학생활 가이드북", pages: [60], group: restart }
+      - { document: "2026학년도 한신대학교 정시 신입생 모집요강", pages: [24], group: restart }
     expectedKeywords: ["학사경고"]
+    notes: "장학제도 안내와 가이드북은 '전전학기 학사경고자 중 성적 향상자', 모집요강은 '학업포기·중도탈락 우려 학생'으로 대상을 다르게 적었다."
 
   - id: scholarship-siblings
     category: SIMPLE_FACT
@@ -131,6 +133,7 @@ cases:
     expectedSources:
       - { document: "장학제도 안내", pages: [2, 3], group: family }
       - { document: "2026 한신대학교 신·편입생 대학생활 가이드북", pages: [60], group: family }
+      - { document: "2026학년도 한신대학교 정시 신입생 모집요강", pages: [24], group: family }
     expectedKeywords: ["가족"]
 
   - id: scholarship-credit-restriction
@@ -276,8 +279,40 @@ cases:
     expectedCriteria: {}
     expectedStatus: ANSWERED
     expectedSources:
-      - { document: "2026 한신대학교 신·편입생 대학생활 가이드북", pages: [17] }
-    expectedKeywords: ["2025"]
+      - { document: "2026 한신대학교 신·편입생 대학생활 가이드북", pages: [17], group: mandatory }
+      - { document: "2026학년도 한신대학교 정시 신입생 모집요강", pages: [26], group: mandatory }
+    expectedKeywords: ["1개"]
+    notes: "두 문서 모두 '최소 1개 이상' 다른 전공을 이수해야 한다고 적었다."
+
+  # ---------------------------------------------------------------- admissions guide
+  - id: admission-application-period
+    category: FILTER
+    question: "2026학년도 정시 원서접수 기간은 언제야?"
+    expectedCriteria: { academicYear: 2026 }
+    expectedStatus: ANSWERED
+    expectedSources:
+      - { document: "2026학년도 한신대학교 정시 신입생 모집요강", pages: [7, 8] }
+    expectedKeywords: ["29", "31"]
+    notes: "2025. 12. 29(월) 09:00 ~ 12. 31(수) 18:00"
+
+  - id: admission-sports-exam-fee
+    category: EXACT_TERM
+    question: "특수체육학 정시 체육실기 전형료는 얼마야?"
+    expectedCriteria: { department: "특수체육학" }
+    expectedStatus: ANSWERED
+    expectedSources:
+      - { document: "2026학년도 한신대학교 정시 신입생 모집요강", pages: [22] }
+    expectedKeywords: ["90,000"]
+
+  - id: admission-practical-exam-venue
+    category: SIMPLE_FACT
+    question: "정시 실기고사는 언제, 어디서 봐?"
+    expectedCriteria: {}
+    expectedStatus: ANSWERED
+    expectedSources:
+      - { document: "2026학년도 한신대학교 정시 신입생 모집요강", pages: [8, 11] }
+    expectedKeywords: ["한울관"]
+    notes: "일시는 p8·p11, 장소(한울관)는 p8 전형일정 표에만 있다."
 
   # ---------------------------------------------------------------- multiple documents
   - id: leave-then-return-periods

@@ -70,6 +70,15 @@ class RealPdfTextExtractionTest {
 				.doesNotContain(leaveApplicationPeriod);
 	}
 
+	@Test
+	void removes_nul_bullets_from_admissions_guide_application_page() throws IOException {
+		List<ExtractedPage> pages = extract("2026_한신대_정시신입생_모집요강.pdf");
+
+		assertThat(pages).hasSize(29);
+		assertThat(pages).allSatisfy(page -> assertThat(page.text()).doesNotContain("\u0000"));
+		assertThat(singleLine(pages.get(6).text())).contains("입학원서 접수기간");
+	}
+
 	private List<ExtractedPage> extract(String fileName) throws IOException {
 		return extractor.extract(Files.readAllBytes(DOCUMENTS.resolve(fileName)));
 	}

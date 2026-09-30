@@ -14,6 +14,7 @@ import com.hanshin.hsu_guide.ingestion.embedding.ChunkEmbeddingClient;
 import com.hanshin.hsu_guide.ingestion.embedding.EmbeddingFailureException;
 import com.hanshin.hsu_guide.ingestion.pdf.ExtractedPage;
 import com.hanshin.hsu_guide.ingestion.pdf.PdfExtractionException;
+import com.hanshin.hsu_guide.ingestion.pdf.PdfExtractionFailure;
 import com.hanshin.hsu_guide.ingestion.pdf.PdfTextExtractor;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
@@ -157,7 +158,10 @@ public class DocumentService {
 
 	private String failureReason(RuntimeException exception) {
 		if (exception instanceof PdfTextUnavailableException) {
-			return "PDF_TEXT_UNAVAILABLE";
+			return exception.getCause() instanceof PdfExtractionException extraction
+					&& extraction.failure() == PdfExtractionFailure.UNREADABLE_TEXT
+					? "PDF_TEXT_UNREADABLE"
+					: "PDF_TEXT_UNAVAILABLE";
 		}
 		if (exception instanceof DocumentEmbeddingUnavailableException) {
 			return "EMBEDDING_UNAVAILABLE";

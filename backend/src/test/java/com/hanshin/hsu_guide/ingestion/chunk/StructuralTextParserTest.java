@@ -104,6 +104,18 @@ class StructuralTextParserTest {
 	}
 
 	@Test
+	void does_not_treat_date_lines_as_numbered_headings() {
+		HeadingDetector detector = new HeadingDetector();
+
+		assertThat(detector.isHeading("2025. 12. 29(월) 09:00")).isFalse();
+		assertThat(detector.isHeading("12. 31(수) 18:00까지")).isFalse();
+		assertThat(detector.isHeading("2026. 1. 14(수) 17:00까지")).isFalse();
+		assertThat(detector.isHeading("3. 합격자 발표 및 등록")).isTrue();
+		assertThat(detector.isHeading("1.2 적용 범위")).isTrue();
+		assertThat(detector.isHeading("(3) 신청 방법")).isTrue();
+	}
+
+	@Test
 	void treats_only_ganada_sequence_as_korean_list_marker() {
 		HeadingDetector detector = new HeadingDetector();
 

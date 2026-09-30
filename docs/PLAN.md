@@ -18,7 +18,7 @@
   - 구현 파일 없음
 - `docs/`
   - 본 intent/spec/plan 문서
-  - 휴학, 복학, 수강신청, 시험 및 성적, 장학제도, 학번 구간별 졸업학점과 신·편입생 가이드북 PDF 8개 (다전공길잡이는 텍스트가 깨져 Phase 8 이후 제외)
+  - 휴학, 복학, 수강신청, 시험 및 성적, 장학제도, 학번 구간별 졸업학점, 신·편입생 가이드북과 2026 정시 모집요강 PDF 9개 (다전공길잡이는 텍스트가 깨져 Phase 8 이후 제외)
   - 9개 PDF의 공식 원본 URL과 문서 수준 metadata는 `docs/document-metadata.yaml`에 정리됨
   - 표 문서의 상세 텍스트 추출 품질과 학과별 chunk metadata는 아직 검증되지 않음
 - Docker Compose 기반 PostgreSQL 18 + pgvector 0.8.6과 Phase 1 migration이 구성되어 있다.
@@ -190,7 +190,7 @@ Set-Location backend
 
 목표: 검색 가능한 chunk를 만들고 원문 적용 정보와 페이지를 잃지 않는다.
 
-구현 상태 (2026-09-30): 저장 전 chunk 생성 범위 완료. `maxTokens=500`, `overlapTokens=50`, `algorithmVersion=heading-paragraph-v1`을 기본값으로 사용하며(Phase 8 평가 후 별표 제목 heading, 가나다 목록 기호 제한과 chunk 단위 적용 학번을 추가해 `heading-paragraph-v2`로 변경) 제목·문단·문장·토큰 경계, 페이지 범위, metadata 전파와 결정성을 테스트한다. `documentId`와 embedding 부착 및 `document_chunks` 저장은 Phase 5에서 수행한다.
+구현 상태 (2026-09-30): 저장 전 chunk 생성 범위 완료. `maxTokens=500`, `overlapTokens=50`, `algorithmVersion=heading-paragraph-v1`을 기본값으로 사용하며(Phase 8 평가 후 별표 제목 heading, 가나다 목록 기호 제한과 chunk 단위 적용 학번을 추가해 `heading-paragraph-v2`로, 날짜 줄 제목 오인식을 고쳐 `heading-paragraph-v3`로 변경) 제목·문단·문장·토큰 경계, 페이지 범위, metadata 전파와 결정성을 테스트한다. `documentId`와 embedding 부착 및 `document_chunks` 저장은 Phase 5에서 수행한다.
 
 작업:
 
@@ -375,6 +375,8 @@ Set-Location backend
 
 후속 수정 (2026-09-30): CropBox 밖 글자 제외, 질문 키워드 문서 유형 필터를 졸업요건으로 한정, 별표 제목 heading 인식과 가나다 목록 기호 제한, heading 기반 chunk 단위 적용 학번과 chunk 단위 입학년도 필터를 적용했다. chunking 버전을 `heading-paragraph-v2`로 올려 전체를 재색인했다. 수정 후 Hit@1 0.852, Recall@5 1.000, MRR 0.920, 상태 정확도 0.970, 핵심어 충족률 0.957이며 졸업요건 5문항 모두 정답 학번 페이지로 답한다. 다전공 길잡이 판독성 검사, 줄임말 해석, token 사용량 수집은 남아 있다. 상세 결과는 [evaluation/README.md](./evaluation/README.md)에 있다.
 
+후속 수정 2 (2026-09-30): 판독 불가 다전공 길잡이를 제외하고, 등록 시 깨진 문자 비율 검사(`UNREADABLE_TEXT`, 422, `PDF_TEXT_UNREADABLE`)를 추가했다. 2026 정시 모집요강(`ADMISSION_GUIDE`)을 추가하면서 NUL 글머리 기호 저장 실패와 날짜 줄 heading 오인식을 고쳤고, `heading-paragraph-v3`로 전체를 재색인했다. 36문항 기준 상태 정확도 0.972, Recall@5 1.000, 출처 정확도 0.966이며 졸업요건 5문항은 계속 정답이다. 줄임말 해석과 token 사용량 수집이 남아 있다.
+
 ### Phase 9. 최소 React UI
 
 목표: RAG 흐름을 시연하고 사람이 검색 근거를 점검할 수 있는 최소 화면을 제공한다.
@@ -508,7 +510,7 @@ Phase 9의 화면 골격은 Phase 2 이후 일부 병행할 수 있지만, 검�
 - [x] 근거 부족 및 clarification 처리
 - [x] 문서 등록/목록 Swagger 확인
 - [x] chat Swagger 확인
-- [x] 20~30개 evaluation dataset (33문항)
+- [x] 20~30개 evaluation dataset (36문항)
 - [x] retrieval/generation/performance 결과 (token 사용량 제외)
 - [ ] 최소 React UI
 - [ ] README와 비밀정보 점검

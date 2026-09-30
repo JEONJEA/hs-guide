@@ -2,7 +2,7 @@
 
 한신대학교 공식 문서를 근거로 학사 질문에 답하고, 답변에 사용한 문서와 페이지를 함께 보여주는 RAG MVP입니다. 구현 범위와 단계는 [`docs/PLAN.md`](docs/PLAN.md), 계약은 [`docs/SPEC.md`](docs/SPEC.md)를 기준으로 합니다.
 
-현재 초기 등록 대상 PDF 8개의 적용 범위와 공식 출처는 [`docs/INITIAL_DOCUMENTS.md`](docs/INITIAL_DOCUMENTS.md), 기계 판독용 값은 [`docs/document-metadata.yaml`](docs/document-metadata.yaml)에 정리되어 있습니다.
+현재 초기 등록 대상 PDF 9개의 적용 범위와 공식 출처는 [`docs/INITIAL_DOCUMENTS.md`](docs/INITIAL_DOCUMENTS.md), 기계 판독용 값은 [`docs/document-metadata.yaml`](docs/document-metadata.yaml)에 정리되어 있습니다.
 
 ## 기술 기준선
 
@@ -118,7 +118,7 @@ DB만 중지할 때는 `docker compose down`을 사용합니다. 저장 데이�
 
 ## RAG 평가
 
-사람이 정답 페이지를 확인한 33개 질문으로 조건 해석, 검색, 답변 품질을 측정합니다. 로컬 DB에 문서가 등록되어 있어야 하며, `OPENAI_API_KEY`는 셸 환경변수나 루트 `.env`에서 읽습니다.
+사람이 정답 페이지를 확인한 36개 질문으로 조건 해석, 검색, 답변 품질을 측정합니다. 로컬 DB에 문서가 등록되어 있어야 하며, `OPENAI_API_KEY`는 셸 환경변수나 루트 `.env`에서 읽습니다.
 
 ```powershell
 Set-Location backend
