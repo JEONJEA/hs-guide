@@ -1,0 +1,88 @@
+package com.hanshin.hsu_guide.retrieval;
+
+import com.hanshin.hsu_guide.document.domain.DocumentType;
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDate;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class QueryFilterResolverTest {
+
+	private final QueryFilterResolver resolver = new QueryFilterResolver(new DepartmentDictionary(List.of(
+			"컴퓨터공학부",
+			"사회복지학",
+			"IT영상콘텐츠학과",
+			"경제학",
+			"국제경제학")));
+
+	@Test
+	void extractsDepartmentAdmissionYearAcademicYearAndDocumentType() {
+		QueryCriteria criteria = resolver.resolve(
+				"2023학번 컴퓨터 공학부 학생의 2026학년도 졸업요건을 알려줘",
+				QueryFilters.empty());
+
+		assertThat(criteria.department()).isEqualTo("컴퓨터공학부");
+		assertThat(criteria.admissionYear()).isEqualTo(2023);
+		assertThat(criteria.academicYear()).isEqualTo(2026);
+		assertThat(criteria.documentTypes()).containsExactly(DocumentType.GRADUATION_REQUIREMENTS);
+		assertThat(criteria.referenceDate()).isNull();
+	}
+
+	@Test
+	void keepsExplicitReferenceDateAndUsesQuestionWhenExplicitValueIsAbsent() {
+		QueryFilters filters = new QueryFilters(
+				null,
+				2023,
+				null,
+				List.of(DocumentType.GRADUATION_REQUIREMENTS),
+				LocalDate.of(2026, 3, 1));
+
+		QueryCriteria criteria = resolver.resolve("2023학번 컴퓨터공학부 졸업학점", filters);
+
+		assertThat(criteria.department()).isEqualTo("컴퓨터공학부");
+		assertThat(criteria.admissionYear()).isEqualTo(2023);
+		assertThat(criteria.referenceDate()).isEqualTo(LocalDate.of(2026, 3, 1));
+	}
+
+	@Test
+	void rejectsConflictBetweenExplicitFilterAndQuestion() {
+		QueryFilters filters = new QueryFilters(null, 2022, null, List.of(), null);
+
+		assertThatThrownBy(() -> resolver.resolve("2023학번 졸업요건", filters))
+				.isInstanceOf(QueryFilterConflictException.class)
+				.hasMessageContaining("admissionYear");
+	}
+
+	@Test
+	void rejectsAmbiguousDepartmentsAndYearsInQuestion() {
+		assertThatThrownBy(() -> resolver.resolve(
+				"컴퓨터공학부와 사회복지학 중 2022학번과 2023학번의 차이는?",
+				QueryFilters.empty()))
+				.isInstanceOf(QueryFilterConflictException.class);
+	}
+
+	@Test
+	void rejectsDocumentTypeConflict() {
+		QueryFilters filters = new QueryFilters(
+				null,
+				null,
+				null,
+				List.of(DocumentType.SCHOLARSHIP_GUIDE),
+				null);
+
+		assertThatThrownBy(() -> resolver.resolve("졸업요건을 알려줘", filters))
+				.isInstanceOf(QueryFilterConflictException.class)
+				.hasMessageContaining("documentTypes");
+	}
+
+	@Test
+	void prefersLongestDepartmentNameAtTheSameQuestionPosition() {
+		QueryCriteria criteria = resolver.resolve("2023년 입학한 국제경제학 학생", QueryFilters.empty());
+
+		assertThat(criteria.department()).isEqualTo("국제경제학");
+		assertThat(criteria.admissionYear()).isEqualTo(2023);
+	}
+}

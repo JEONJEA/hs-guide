@@ -1,0 +1,151 @@
+package com.hanshin.hsu_guide.retrieval;
+
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+
+@Repository
+public class JdbcVectorSearchStore implements VectorSearchStore {
+
+	private static final String LEGACY_GRADUATION_TABLE_CONTEXT = """
+			[표 숫자 열 구조]
+			단일전공 전공학점 | 복수전공 전공학점 | 졸업학점""";
+
+	private static final String TRACK_GRADUATION_TABLE_CONTEXT = """
+			[표 숫자 열 구조]
+			단일전공 계열공통학점 | 단일전공 전공학점 | 단일전공 합계 | 다전공 제1전공 계열공통학점 | 다전공 제1전공 전공학점 | 다전공 제2전공 전공학점 | 졸업학점""";
+
+	private static final String SELECT_PREFIX = """
+			WITH scored_chunks AS (
+			    SELECT dc.id AS chunk_id,
+			           d.id AS document_id,
+			           dc.content,
+			           dc.heading,
+			           dc.page_start,
+			           dc.page_end,
+			           d.title AS document_title,
+			           d.source_url,
+			           d.document_type,
+			           d.admission_year_from,
+			           d.admission_year_to,
+			           dc.embedding <=> CAST(:embedding AS vector) AS distance
+			    FROM document_chunks dc
+			    JOIN documents d ON d.id = dc.document_id
+			    WHERE d.status = 'READY'
+			""";
+
+	private static final String SELECT_SUFFIX = """
+			)
+			SELECT chunk_id, document_id, content, heading, page_start, page_end,
+			       document_title, source_url, document_type,
+			       admission_year_from, admission_year_to,
+			       distance, 1.0 - distance AS score
+			FROM scored_chunks
+			WHERE distance IS NOT NULL
+			  AND 1.0 - distance >= :minScore
+			ORDER BY distance ASC, chunk_id ASC
+			LIMIT :topK
+			""";
+
+	private final NamedParameterJdbcTemplate jdbcTemplate;
+
+	public JdbcVectorSearchStore(NamedParameterJdbcTemplate jdbcTemplate) {
+		this.jdbcTemplate = jdbcTemplate;
+	}
+
+	@Override
+	public List<RetrievedChunk> search(
+			QueryCriteria criteria,
+			float[] queryEmbedding,
+			int topK,
+			double minScore) {
+		validate(queryEmbedding, topK, minScore);
+
+		StringBuilder sql = new StringBuilder(SELECT_PREFIX);
+		MapSqlParameterSource parameters = new MapSqlParameterSource()
+				.addValue("embedding", serializeVector(queryEmbedding))
+				.addValue("topK", topK)
+				.addValue("minScore", minScore);
+
+		if (criteria.department() != null) {
+			sql.append(" AND (d.department IS NULL OR lower(btrim(d.department)) = lower(btrim(:department)))\n");
+			parameters.addValue("department", criteria.department());
+		}
+		if (criteria.admissionYear() != null) {
+			sql.append(" AND (d.admission_year_from IS NULL OR d.admission_year_from <= :admissionYear)\n");
+			sql.append(" AND (d.admission_year_to IS NULL OR d.admission_year_to >= :admissionYear)\n");
+			parameters.addValue("admissionYear", criteria.admissionYear());
+		}
+		if (criteria.academicYear() != null) {
+			sql.append(" AND (d.academic_year IS NULL OR d.academic_year = :academicYear)\n");
+			parameters.addValue("academicYear", criteria.academicYear());
+		}
+		if (criteria.referenceDate() != null) {
+			sql.append(" AND (d.effective_from IS NULL OR d.effective_from <= :referenceDate)\n");
+			sql.append(" AND (d.effective_to IS NULL OR d.effective_to >= :referenceDate)\n");
+			parameters.addValue("referenceDate", criteria.referenceDate());
+		}
+		if (!criteria.documentTypes().isEmpty()) {
+			sql.append(" AND d.document_type IN (:documentTypes)\n");
+			parameters.addValue("documentTypes", criteria.documentTypes().stream().map(Enum::name).toList());
+		}
+		sql.append(SELECT_SUFFIX);
+
+		return jdbcTemplate.query(sql.toString(), parameters, (resultSet, rowNumber) -> new RetrievedChunk(
+				resultSet.getLong("chunk_id"),
+				resultSet.getLong("document_id"),
+				enrichContent(
+						resultSet.getString("content"),
+						resultSet.getString("document_type"),
+						resultSet.getObject("admission_year_from", Integer.class),
+						resultSet.getObject("admission_year_to", Integer.class)),
+				resultSet.getString("heading"),
+				resultSet.getInt("page_start"),
+				resultSet.getInt("page_end"),
+				resultSet.getString("document_title"),
+				resultSet.getString("source_url"),
+				resultSet.getDouble("distance"),
+				resultSet.getDouble("score")));
+	}
+
+	private String enrichContent(
+			String content,
+			String documentType,
+			Integer admissionYearFrom,
+			Integer admissionYearTo) {
+		if (!"GRADUATION_REQUIREMENTS".equals(documentType)
+				|| admissionYearFrom == null
+				|| admissionYearTo == null) {
+			return content;
+		}
+		if (admissionYearFrom >= 2019 && admissionYearTo <= 2022) {
+			return LEGACY_GRADUATION_TABLE_CONTEXT + "\n\n" + content;
+		}
+		if (admissionYearFrom >= 2023 && admissionYearTo <= 2025) {
+			return TRACK_GRADUATION_TABLE_CONTEXT + "\n\n" + content;
+		}
+		return content;
+	}
+
+	private void validate(float[] embedding, int topK, double minScore) {
+		if (embedding == null || embedding.length == 0) {
+			throw new IllegalArgumentException("queryEmbedding must not be empty.");
+		}
+		if (topK < 1 || topK > 100) {
+			throw new IllegalArgumentException("topK must be between 1 and 100.");
+		}
+		if (!Double.isFinite(minScore) || minScore < -1.0 || minScore > 1.0) {
+			throw new IllegalArgumentException("minScore must be between -1.0 and 1.0.");
+		}
+	}
+
+	private String serializeVector(float[] vector) {
+		return IntStream.range(0, vector.length)
+				.mapToObj(index -> Float.toString(vector[index]))
+				.collect(Collectors.joining(",", "[", "]"));
+	}
+}

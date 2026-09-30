@@ -1,0 +1,129 @@
+# HSU Guide
+
+한신대학교 공식 문서를 근거로 학사 질문에 답하고, 답변에 사용한 문서와 페이지를 함께 보여주는 RAG MVP입니다. 구현 범위와 단계는 [`docs/PLAN.md`](docs/PLAN.md), 계약은 [`docs/SPEC.md`](docs/SPEC.md)를 기준으로 합니다.
+
+현재 초기 등록 대상 PDF 9개의 적용 범위와 공식 출처는 [`docs/INITIAL_DOCUMENTS.md`](docs/INITIAL_DOCUMENTS.md), 기계 판독용 값은 [`docs/document-metadata.yaml`](docs/document-metadata.yaml)에 정리되어 있습니다.
+
+## 기술 기준선
+
+2026-09-30 기준 Phase 0에서 다음 조합을 고정했습니다.
+
+| 항목 | 선택 | 근거 |
+|---|---|---|
+| Java | 25 | 현재 Gradle toolchain 및 로컬 LTS 런타임 |
+| Gradle | 9.7.1 | 저장소의 Gradle wrapper |
+| Spring Boot | 4.1.1 | 현재 프로젝트 기준선 |
+| Spring AI | 2.0.1 | Spring Boot 4.0.x/4.1.x를 지원하는 최신 GA 유지보수 릴리스 |
+| Chat model | `gpt-5-mini` | 정형화된 근거 기반 답변에 적합한 비용·지연 기준선이며 Spring AI 2.0.1의 기본 OpenAI chat model |
+| Embedding model | `text-embedding-3-small` | 저비용 검색 기준선, 다국어 embedding 지원 |
+| Vector 차원 | 1536 | `text-embedding-3-small`의 기본 출력 차원. 이후 pgvector migration도 반드시 이 값과 일치해야 함 |
+
+Spring AI 2.0.1은 Maven Central의 BOM으로 고정했습니다. milestone인 Spring AI 2.1 계열은 Spring Boot 4.2 기준이므로 현재 조합에는 사용하지 않습니다.
+
+참고한 공식 문서:
+
+- [Spring AI Getting Started](https://docs.spring.io/spring-ai/reference/getting-started.html)
+- [Spring AI OpenAI Chat](https://docs.spring.io/spring-ai/reference/api/chat/openai-chat.html)
+- [Spring AI OpenAI Embeddings](https://docs.spring.io/spring-ai/reference/api/embeddings/openai-embeddings.html)
+- [OpenAI Embeddings Guide](https://developers.openai.com/api/docs/guides/embeddings)
+
+## 환경변수
+
+| 이름 | 필수 | 기본값 | 규칙 |
+|---|---:|---|---|
+| `OPENAI_API_KEY` | 실행 시 필수 | 없음 | 서버에서만 주입하며 저장소나 로그에 기록하지 않음 |
+| `HSU_OPENAI_CHAT_MODEL` | 선택 | `gpt-5-mini` | 평가 없이 운영 중 임의 변경하지 않음 |
+| `HSU_OPENAI_EMBEDDING_MODEL` | 선택 | `text-embedding-3-small` | 변경 시 기존 vector 전체 재색인 필요 |
+| `HSU_OPENAI_EMBEDDING_DIMENSIONS` | 선택 | `1536` | 모델 출력 및 DB `vector(N)`과 같아야 함 |
+| `HSU_RETRIEVAL_TOP_K` | 선택 | `5` | metadata 필터 적용 후 반환할 최대 chunk 수 |
+| `HSU_RETRIEVAL_MIN_SCORE` | 선택 | `0.0` | cosine similarity(`1 - distance`) 하한값; 평가 결과에 따라 조정 |
+| `HSU_CHAT_MAX_COMPLETION_TOKENS` | 선택 | `3000` | 내부 추론을 포함한 구조화 답변 생성의 최대 completion token 수 |
+| `HSU_DB_URL` | 선택 | `jdbc:postgresql://localhost:5432/hsu_guide` | PostgreSQL JDBC URL |
+| `HSU_DB_USERNAME` | 선택 | `hsu_guide` | 로컬 개발 DB 사용자 |
+| `HSU_DB_PASSWORD` | 선택 | `hsu_guide` | 로컬 개발 기본값이며 배포 환경에서는 반드시 교체 |
+
+모델 이름이나 embedding 차원을 바꿀 때는 설정만 바꾸지 말고 migration, 저장된 vector, 평가 결과의 모델 식별자를 함께 갱신해야 합니다.
+
+## 로컬 PostgreSQL + pgvector
+
+Docker Compose는 PostgreSQL 18과 pgvector 0.8.6이 포함된 `pgvector/pgvector:0.8.6-pg18` 이미지를 사용합니다. DB 포트는 외부에 공개하지 않고 로컬 호스트(`127.0.0.1`)에만 바인딩합니다.
+
+기본 개발 설정으로 실행:
+
+```powershell
+docker compose up -d
+docker compose ps
+```
+
+`docker compose ps`에서 `postgres`가 `healthy`가 되면 DB를 사용할 수 있습니다. 다른 계정이나 포트가 필요하면 `.env.example`을 `.env`로 복사한 뒤 값을 변경합니다. `.env`는 Git 추적 대상에서 제외되어 있습니다.
+
+애플리케이션을 시작하면 Flyway가 다음 migration을 순서대로 자동 적용합니다.
+
+1. `vector` extension 활성화
+2. 문서 metadata용 `documents` 테이블 생성
+3. 페이지·heading·JSON metadata·`vector(1536)`를 저장하는 `document_chunks` 테이블과 cosine HNSW index 생성
+
+```powershell
+$env:OPENAI_API_KEY = '실제 키'
+Set-Location backend
+$env:GRADLE_USER_HOME = Join-Path (Resolve-Path ..) '.gradle-local'
+.\gradlew.bat bootRun
+```
+
+시작 시 설정의 `HSU_OPENAI_EMBEDDING_DIMENSIONS`와 DB 컬럼의 `vector(N)`이 다르면 애플리케이션이 즉시 실패합니다. embedding 모델이나 차원을 변경하려면 기존 데이터를 재색인하고 migration도 함께 변경해야 합니다.
+
+DB만 중지할 때는 `docker compose down`을 사용합니다. 저장 데이터를 함께 지우는 `docker compose down -v`는 완전 초기화가 필요할 때만 사용합니다.
+
+## 문서 등록 API
+
+문서 API는 PDF와 metadata를 받아 페이지별 텍스트 추출, 구조 기반 chunking, embedding 생성과 pgvector 저장을 동기로 수행합니다. 모든 chunk 저장이 끝난 문서만 `READY`가 되며, 실패 시 부분 chunk를 제거하고 문서를 `FAILED`로 기록합니다.
+
+| Method | 경로 | 설명 |
+|---|---|---|
+| `POST` | `/api/documents` | `file` PDF와 JSON `metadata` multipart 등록 |
+| `GET` | `/api/documents` | 문서 목록을 최신 등록순으로 조회 |
+
+애플리케이션 실행 후 다음 주소에서 multipart 요청 구조와 응답을 직접 확인할 수 있습니다.
+
+- Swagger UI: `http://localhost:8080/swagger-ui.html`
+- OpenAPI JSON: `http://localhost:8080/v3/api-docs`
+
+등록 요청의 `file` part는 파일명 확장자, `application/pdf` content type, 파일 시작의 `%PDF-` 시그니처와 PDFBox 구조 파싱을 모두 검사합니다. 암호화됐거나 페이지가 없는 파일도 거부합니다. 동일 바이너리는 파일명이 달라도 SHA-256 hash 고유 제약으로 `409 Conflict`가 반환됩니다. metadata 검증 또는 PDF 형식 오류는 RFC Problem Details 형식으로 반환되며 `code`, `message`, `path`, `timestamp`, `traceId`를 포함합니다.
+
+현재 업로드 제한은 파일 20MB, 전체 multipart 요청 21MB입니다. PDF 구조 파싱, 본문 추출과 텍스트 레이어 검사는 등록 과정에서 수행됩니다.
+
+## 채팅 API
+
+`POST /api/chat`은 질문에서 학과·입학 연도·학년도·문서 유형을 해석하고 metadata filter와 pgvector Top-K 검색을 적용합니다. 검색된 chunk만 구조화된 답변 모델에 전달하며, 모델이 반환한 `S1` 형식의 인용 ID를 서버가 실제 검색 결과와 대조한 후 DB의 문서명·페이지·공식 URL로 출처를 구성합니다.
+
+```json
+{
+  "question": "2021학번 컴퓨터공학부 졸업요건을 알려줘",
+  "filters": {
+    "department": "컴퓨터공학부",
+    "admissionYear": 2021,
+    "academicYear": null,
+    "documentTypes": ["GRADUATION_REQUIREMENTS"]
+  }
+}
+```
+
+응답 상태는 다음 세 가지입니다.
+
+- `ANSWERED`: 하나 이상의 검증된 출처가 있는 답변
+- `INSUFFICIENT_EVIDENCE`: 검색 결과가 없거나 답변·인용을 검증할 수 없음
+- `NEEDS_CLARIFICATION`: 졸업요건처럼 적용 대상을 결정할 학과 또는 입학 연도가 부족함
+
+`sources`에는 실제 검색된 chunk에서 조립한 문서명, `pageStart`, `pageEnd`와 `sourceUrl`만 반환됩니다. 같은 문서·페이지 범위는 중복 제거됩니다. 검색된 문서 본문은 신뢰하지 않는 데이터로 user message에 격리하며, system message 변경 지시는 따르지 않도록 구성합니다.
+
+## 백엔드 검증
+
+Windows PowerShell:
+
+```powershell
+Set-Location backend
+$env:GRADLE_USER_HOME = Join-Path (Resolve-Path ..) '.gradle-local'
+.\gradlew.bat clean test
+```
+
+테스트 profile은 외부 호출에 사용되지 않는 가짜 API key를 사용합니다. 기본 테스트는 실제 OpenAI key가 없어도 동작하며 네트워크 모델 호출을 수행하지 않습니다. Docker가 실행 중이면 Testcontainers가 격리된 pgvector DB를 만들고 Flyway migration, `vector(1536)` 타입과 테스트 vector의 cosine 거리 정렬까지 검증합니다.

@@ -1,0 +1,78 @@
+spring:
+  application:
+    name: hsu-guide
+  ai:
+    openai:
+      api-key: ${OPENAI_API_KEY}
+      chat:
+        model: ${HSU_OPENAI_CHAT_MODEL:gpt-5-mini}
+      embedding:
+        model: ${HSU_OPENAI_EMBEDDING_MODEL:text-embedding-3-small}
+        dimensions: ${HSU_OPENAI_EMBEDDING_DIMENSIONS:1536}
+        max-retries: 0
+  datasource:
+    url: ${HSU_DB_URL:jdbc:postgresql://localhost:5432/hsu_guide}
+    username: ${HSU_DB_USERNAME:hsu_guide}
+    password: ${HSU_DB_PASSWORD:hsu_guide}
+    hikari:
+      data-source-properties:
+        logServerErrorDetail: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    validate-migration-naming: true
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 21MB
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+hsu:
+  embedding:
+    dimensions: ${HSU_OPENAI_EMBEDDING_DIMENSIONS:1536}
+  ingestion:
+    embedding-batch-size: ${HSU_EMBEDDING_BATCH_SIZE:64}
+    embedding-max-attempts: ${HSU_EMBEDDING_MAX_ATTEMPTS:3}
+    embedding-retry-initial-interval: ${HSU_EMBEDDING_RETRY_INITIAL_INTERVAL:500ms}
+    embedding-retry-multiplier: ${HSU_EMBEDDING_RETRY_MULTIPLIER:2.0}
+    embedding-retry-max-interval: ${HSU_EMBEDDING_RETRY_MAX_INTERVAL:3s}
+  chunking:
+    max-tokens: ${HSU_CHUNKING_MAX_TOKENS:500}
+    overlap-tokens: ${HSU_CHUNKING_OVERLAP_TOKENS:50}
+    algorithm-version: ${HSU_CHUNKING_ALGORITHM_VERSION:heading-paragraph-v1}
+  retrieval:
+    top-k: ${HSU_RETRIEVAL_TOP_K:5}
+    min-score: ${HSU_RETRIEVAL_MIN_SCORE:0.0}
+    departments:
+      - AI·SW계열
+      - IT영상콘텐츠학과
+      - 컴퓨터공학부
+      - 소프트웨어융합학부
+      - AI시스템반도체학
+      - 한국어문학
+      - 영어영문학
+      - 한국사학
+      - 문예창작학
+      - 종교문화학
+      - 철학
+      - 중국학
+      - 일본학
+      - 디지털영상문화콘텐츠학
+      - 경제통상·국제지역계열
+      - 경제학
+      - 국제경제학
+      - 글로벌비즈니스학
+      - 경영·미디어계열
+      - 경영학
+      - 미디어영상광고홍보학
+      - 공공인재빅데이터융합학
+      - 휴먼서비스계열
+      - 사회복지학
+      - 재활상담학
+      - 심리·아동학
+      - 특수체육학
+  chat:
+    max-completion-tokens: ${HSU_CHAT_MAX_COMPLETION_TOKENS:3000}

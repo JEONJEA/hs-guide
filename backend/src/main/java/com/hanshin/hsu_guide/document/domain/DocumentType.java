@@ -1,0 +1,14 @@
+package com.hanshin.hsu_guide.document.domain;
+
+public enum DocumentType {
+	ACADEMIC_HANDBOOK,
+	ACADEMIC_GUIDE,
+	REGULATION,
+	CURRICULUM,
+	NOTICE,
+	GUIDE,
+	SCHOLARSHIP_GUIDE,
+	GRADUATION_REQUIREMENTS,
+	MAJOR_GUIDE,
+	STUDENT_LIFE_GUIDE
+}

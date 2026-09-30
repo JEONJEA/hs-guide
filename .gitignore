@@ -1,0 +1,8 @@
+.gradle-local/
+.gradle-network/
+tmp/
+backend/.gradle/
+backend/build/
+frontend/node_modules/
+.env
+*.log

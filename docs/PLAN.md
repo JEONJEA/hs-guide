@@ -1,0 +1,517 @@
+# Implementation Plan: HSU Guide MVP
+
+- 상태: Proposed
+- 최종 수정일: 2026-09-30
+- 상위 의도: [INTENT.md](./INTENT.md)
+- 구현 계약: [SPEC.md](./SPEC.md)
+
+## 1. 현재 상태
+
+2026-09-30 기준 저장소에는 다음 초기 상태가 있다.
+
+- `backend/`
+  - Java 25 toolchain
+  - Spring Boot 4.1.1
+  - Spring AI 2.0.1, Web MVC, JDBC, Flyway와 PostgreSQL 드라이버
+  - `HsuGuideApplication`, context load 및 pgvector 통합 테스트
+- `frontend/`
+  - 구현 파일 없음
+- `docs/`
+  - 본 intent/spec/plan 문서
+  - 휴학, 복학, 수강신청, 시험 및 성적, 장학제도, 학번 구간별 졸업학점, 다전공길잡이와 신·편입생 가이드북 PDF 9개
+  - 9개 PDF의 공식 원본 URL과 문서 수준 metadata는 `docs/document-metadata.yaml`에 정리됨
+  - 표 문서의 상세 텍스트 추출 품질과 학과별 chunk metadata는 아직 검증되지 않음
+- Docker Compose 기반 PostgreSQL 18 + pgvector 0.8.6과 Phase 1 migration이 구성되어 있다.
+- multipart 문서 등록·목록 API, metadata 검증, SHA-256 중복 방지, Problem Details와 Swagger 문서가 구성되어 있다.
+- PDF 본문 처리, ingestion, 검색, 답변 API와 evaluation은 아직 없다.
+
+## 2. 작업 원칙
+
+- 각 단계는 실행 가능한 작은 결과와 검증 증거를 남긴다.
+- ingestion과 chat 흐름을 한 번에 구현하지 않고 추출, chunking, 저장, 검색, 생성 순으로 연결한다.
+- OpenAI를 호출하지 않는 테스트를 기본 테스트로 유지한다.
+- 외부 모델을 사용하는 평가와 비용이 발생하는 실행은 별도 profile 또는 task로 분리한다.
+- 새로운 설정값에는 기본값, 환경변수 이름과 검증 규칙을 문서화한다.
+- 구현 과정에서 명세와 다른 결정이 필요하면 코드와 함께 `SPEC.md`와 이 계획을 갱신한다.
+
+## 3. 단계별 구현 계획
+
+### Phase 0. 기술 호환성 및 기준선 확인
+
+목표: Java 25, Spring Boot 4.1.1, 선택할 Spring AI 버전과 pgvector 조합이 실제로 빌드 가능한지 가장 먼저 확인한다.
+
+작업:
+
+1. 현재 Gradle wrapper와 `./gradlew test` 기준선을 확인한다.
+2. Spring AI BOM 또는 명시 버전을 조사하고 Spring Boot 4.1.1 호환성을 검증한다.
+3. embedding 모델과 chat model 후보를 정하고 vector 차원을 기록한다.
+4. 로컬 환경변수 이름을 정한다.
+   - `OPENAI_API_KEY`
+   - `HSU_OPENAI_CHAT_MODEL`
+   - `HSU_OPENAI_EMBEDDING_MODEL`
+   - DB 접속 정보
+5. 결정 결과를 `backend/README.md` 또는 루트 `README.md`에 기록한다.
+
+예상 변경 파일:
+
+- `backend/build.gradle`
+- `backend/src/main/resources/application.yaml`
+- `backend/src/test/resources/application-test.yaml`
+- `README.md` 또는 `backend/README.md`
+
+검증:
+
+```powershell
+Set-Location backend
+.\gradlew.bat clean test
+```
+
+완료 조건:
+
+- 정확한 Spring AI 버전이 고정되어 있다.
+- Java 25에서 애플리케이션 context와 기본 테스트가 통과한다.
+- 모델 이름과 vector 차원 결정이 문서에 남아 있다.
+
+위험 및 대응:
+
+- Spring Boot 4.1.1과 Spring AI 호환 문제가 확인되면 임의로 여러 버전을 섞지 않는다. 호환 가능한 조합을 결정하고 `SPEC.md`의 기술 버전 계약을 먼저 수정한다.
+
+### Phase 1. PostgreSQL + pgvector 로컬 인프라
+
+목표: 빈 데이터베이스를 한 명령으로 실행하고 애플리케이션이 vector 기능을 확인할 수 있게 한다.
+
+작업:
+
+1. pgvector가 포함된 PostgreSQL 이미지로 `compose.yaml`을 작성한다.
+2. health check, volume과 개발용 DB 계정을 설정한다.
+3. Flyway를 추가하고 `vector` extension을 활성화하는 migration을 작성한다.
+4. `documents`, `document_chunks` 테이블과 index를 생성한다.
+5. embedding vector 차원이 설정과 migration에서 일치하는지 시작 시 검증한다.
+6. Testcontainers 또는 별도 통합 테스트 DB 전략을 결정한다.
+
+예상 변경 파일:
+
+- `compose.yaml`
+- `.env.example`
+- `backend/build.gradle`
+- `backend/src/main/resources/application.yaml`
+- `backend/src/main/resources/db/migration/V1__enable_vector.sql`
+- `backend/src/main/resources/db/migration/V2__create_documents.sql`
+- `backend/src/main/resources/db/migration/V3__create_document_chunks.sql`
+- `backend/src/test/.../DatabaseMigrationIntegrationTest.java`
+
+검증:
+
+```powershell
+docker compose up -d
+docker compose ps
+Set-Location backend
+.\gradlew.bat test
+```
+
+완료 조건:
+
+- 새 DB에서 migration이 자동 적용된다.
+- `vector` extension과 vector 컬럼이 존재한다.
+- 테스트 데이터의 vector 거리 정렬을 통합 테스트로 확인한다.
+
+위험 및 대응:
+
+- vector index는 데이터가 매우 적을 때 성능 의미가 작다. 정확성을 먼저 검증하고 index 종류 및 파라미터는 실제 데이터 분포를 본 뒤 조정한다.
+
+### Phase 2. 문서 도메인과 등록 API 골격
+
+목표: PDF 처리 전에도 문서 metadata의 입력, 검증, 상태와 목록 응답 계약을 고정한다.
+
+작업:
+
+1. Document entity/model, status와 document type을 정의한다.
+2. 등록 metadata DTO와 목록/상세 응답 DTO를 정의한다.
+3. Bean Validation으로 제목, URL, 연도 범위와 파일 제한을 검증한다.
+4. SHA-256 등 안정적인 file hash를 계산하고 중복 등록을 막는다.
+5. Problem Details 기반 전역 예외 처리를 추가한다.
+6. Swagger/OpenAPI에 multipart 요청과 응답 예시를 노출한다.
+7. 아직 ingestion이 연결되지 않은 부분은 명시적 서비스 인터페이스로 분리한다.
+
+예상 패키지/파일:
+
+- `backend/src/main/java/com/hanshin/hsu_guide/document/api/`
+- `backend/src/main/java/com/hanshin/hsu_guide/document/application/`
+- `backend/src/main/java/com/hanshin/hsu_guide/document/domain/`
+- `backend/src/main/java/com/hanshin/hsu_guide/document/infrastructure/`
+- `backend/src/main/java/com/hanshin/hsu_guide/common/error/`
+- `backend/src/test/java/com/hanshin/hsu_guide/document/`
+
+검증:
+
+- 유효한 multipart metadata 요청 테스트
+- PDF가 아닌 파일, 누락 metadata, 잘못된 연도와 URL 거부 테스트
+- 동일 hash 중복 등록 `409` 테스트
+- 목록 최신순 및 민감/대용량 필드 미노출 테스트
+
+완료 조건:
+
+- `/api/documents`의 요청·응답과 오류 형태가 `SPEC.md`와 일치한다.
+- OpenAPI UI에서 multipart 구조를 확인할 수 있다.
+
+### Phase 3. 페이지별 PDF 추출
+
+목표: 실제 샘플 PDF에서 페이지 번호가 보존된 텍스트를 얻는다.
+
+구현 상태 (2026-09-30): 이번 단계의 추출 범위 완료. PDFBox 페이지별 추출, `ENCRYPTED`/`CORRUPTED`/`NO_TEXT` 실패 분류와 실제 문서 회귀 테스트를 추가했다. 표 추출 관찰 결과는 [PDF_EXTRACTION_OBSERVATIONS.md](./PDF_EXTRACTION_OBSERVATIONS.md)에 기록했다. 업로드 크기 제한은 기존 20MB 정책을 사용하며, 별도 최대 페이지 수 정책과 API ingestion 연결은 후속 단계에서 다룬다.
+
+작업:
+
+1. PDFBox 기반 `PdfTextExtractor` adapter를 추가한다.
+2. 페이지별 결과 모델을 정의한다.
+3. 암호화, 빈 문서, 텍스트 레이어 없음과 파싱 오류를 구분한다.
+4. 파일 크기와 최대 페이지 수 설정을 추가한다.
+5. 학사편람, 학칙, 교육과정 표가 있는 문서 등 3종 이상의 샘플로 추출 결과를 눈으로 검토한다.
+6. 테스트 fixture는 재배포 가능한 작은 합성 PDF 또는 사용 허가가 명확한 파일로 구성한다.
+
+예상 패키지/파일:
+
+- `backend/src/main/java/com/hanshin/hsu_guide/ingestion/pdf/`
+- `backend/src/test/java/com/hanshin/hsu_guide/ingestion/pdf/`
+- `backend/src/test/resources/fixtures/`
+
+검증:
+
+- 첫 페이지와 마지막 페이지 번호가 1-based로 보존되는지 확인
+- 특정 문장이 기대 페이지에 포함되는지 확인
+- 손상·암호화·스캔 PDF가 안전하게 실패하는지 확인
+
+완료 조건:
+
+- 페이지별 텍스트와 page number를 안정적으로 반환한다.
+- 표가 있는 초기 문서의 한계가 기록되어 있다.
+
+### Phase 4. Chunking 및 metadata 전파
+
+목표: 검색 가능한 chunk를 만들고 원문 적용 정보와 페이지를 잃지 않는다.
+
+구현 상태 (2026-09-30): 저장 전 chunk 생성 범위 완료. `maxTokens=500`, `overlapTokens=50`, `algorithmVersion=heading-paragraph-v1`을 기본값으로 사용하며 제목·문단·문장·토큰 경계, 페이지 범위, metadata 전파와 결정성을 테스트한다. `documentId`와 embedding 부착 및 `document_chunks` 저장은 Phase 5에서 수행한다.
+
+작업:
+
+1. `ChunkingProperties`에 최대 토큰, overlap과 알고리즘 버전을 정의한다.
+2. 제목·조항·문단 경계를 우선하는 `DocumentChunker`를 구현한다.
+3. 여러 페이지에 걸친 chunk의 `pageStart`, `pageEnd`를 계산한다.
+4. Document metadata를 chunk 검색 metadata로 정규화한다.
+5. 너무 짧은 빈 조각, 반복 머리글·바닥글과 긴 표에 대한 정책을 테스트한다.
+6. chunk preview를 테스트 또는 개발 로그에서 확인할 수 있게 한다. 전체 원문을 운영 로그로 남기지는 않는다.
+
+예상 패키지/파일:
+
+- `backend/src/main/java/com/hanshin/hsu_guide/ingestion/chunk/`
+- `backend/src/test/java/com/hanshin/hsu_guide/ingestion/chunk/`
+
+검증:
+
+- 조항 제목과 본문이 분리되지 않는 사례
+- 최대 크기와 overlap 경계 사례
+- 페이지 경계를 넘는 사례
+- metadata 누락 및 정규화 사례
+
+완료 조건:
+
+- 같은 입력과 설정으로 같은 chunk가 생성된다.
+- 모든 chunk에 document id, index, page 범위와 metadata가 존재한다.
+
+### Phase 5. Embedding 및 원자적 ingestion 완성
+
+목표: 등록한 PDF가 embedding을 포함한 검색 가능 데이터로 완전히 저장되거나, 부분 데이터 없이 실패한다.
+
+작업:
+
+1. Spring AI `EmbeddingModel`을 감싼 프로젝트 adapter를 작성한다.
+2. chunk를 embedding API 제한에 맞춰 batch 처리한다.
+3. Document와 DocumentChunk 저장 adapter를 구현한다.
+4. 등록 흐름을 `extract → chunk → embed → store`로 연결한다.
+5. 상태를 `PROCESSING → READY` 또는 `FAILED`로 전이한다.
+6. 실패 시 검색 가능한 부분 chunk가 남지 않도록 transaction/보상 정책을 구현한다.
+7. OpenAI timeout, rate limit과 일시 장애의 제한적 재시도를 추가한다.
+8. Mock embedding adapter로 기본 통합 테스트를 작성한다.
+
+예상 패키지/파일:
+
+- `backend/src/main/java/com/hanshin/hsu_guide/ai/embedding/`
+- `backend/src/main/java/com/hanshin/hsu_guide/ingestion/application/`
+- `backend/src/main/java/com/hanshin/hsu_guide/document/infrastructure/persistence/`
+- `backend/src/test/java/com/hanshin/hsu_guide/ingestion/`
+
+검증:
+
+- 합성 PDF 등록 후 예상 chunk 수와 vector 존재 확인
+- embedding 실패 후 검색 가능한 chunk가 0개인지 확인
+- 같은 파일 재등록이 `409`인지 확인
+- 실제 OpenAI smoke test는 별도 profile에서 한 건만 실행
+
+완료 조건:
+
+- `POST /api/documents`가 `READY` 문서와 chunk 수를 반환한다.
+- `GET /api/documents`에서 등록 결과가 보인다.
+- 기본 테스트는 OpenAI key 없이 통과한다.
+
+구현 상태 (2026-09-30): 완료. 등록 요청에서 페이지 추출 → 구조 우선 chunking → batch embedding → chunk 저장을 동기로 수행한다. embedding batch 기본값은 64이다. OpenAI SDK 자체 재시도는 0으로 끄고 adapter에서 일시적 네트워크·408·409·429·5xx 오류만 총 3회 시도한다(500ms 시작, 배수 2, 최대 3초). 외부 embedding 호출은 DB transaction 밖에서 실행하고, chunk 전체 저장과 `READY` 전이는 하나의 transaction으로 확정한다. 처리 실패 시 별도 transaction이 chunk를 제거하고 문서를 `FAILED`로 기록하며, 보상 저장까지 실패하면 503과 안전한 trace/document ID 로그를 남긴다. 기본 통합 테스트는 결정적 1536차원 test embedding을 사용해 OpenAI 네트워크 호출 없이 READY/FAILED, 무부분저장, 중복 409와 vector 저장을 검증한다.
+
+### Phase 6. Metadata filter resolver와 vector retrieval
+
+목표: 질문 조건에 맞는 문서 집합에서 Top-K chunk를 검색한다.
+
+작업:
+
+1. `ChatRequest.filters`와 내부 `QueryCriteria`를 정의한다.
+2. 학과 사전, 4자리 연도와 학번 표현을 처리하는 결정적 resolver를 작성한다.
+3. 명시 filter, 질문 추출 조건과 충돌 검증 규칙을 구현한다.
+4. 학과 공통 문서 포함, 입학년도 범위와 시행 기간 SQL/filter를 구현한다.
+5. 질문 embedding과 Top-K vector 검색을 연결한다.
+6. score/distance를 통일된 내부 의미로 변환한다.
+7. 관련도 threshold는 설정 가능하게 만들되 평가 전 임의의 품질 보장을 주장하지 않는다.
+8. 개발 진단용 retrieval 결과 DTO를 내부 또는 개발 profile에 제공한다.
+
+예상 패키지/파일:
+
+- `backend/src/main/java/com/hanshin/hsu_guide/chat/api/`
+- `backend/src/main/java/com/hanshin/hsu_guide/retrieval/`
+- `backend/src/test/java/com/hanshin/hsu_guide/retrieval/`
+
+검증:
+
+- 학과 전용 문서 + 전교 공통 문서 검색
+- 입학년도 범위의 시작/끝 경계값
+- 종료일 없는 시행 기간
+- 과거·현재 문서가 함께 있을 때 filter 적용 전후 결과 비교
+- 정답 chunk의 Top-K 순위 확인
+
+완료 조건:
+
+- 실제 pgvector 쿼리로 Top-K 결과가 안정적으로 정렬된다.
+- 검색 결과마다 실제 문서와 페이지 metadata가 있다.
+- 같은 질문에 metadata filter 적용 전후 차이를 테스트로 설명할 수 있다.
+
+구현 상태 (2026-09-30): 완료. `ChatRequest.filters`와 내부 `QueryCriteria`를 분리하고, 설정 기반 학과 사전 및 4자리 학번·입학 연도·학년도·대표 문서 유형을 결정적으로 추출한다. 명시 필터와 질문 조건이 다르거나 질문에 복수 조건이 있으면 `QUERY_FILTER_CONFLICT`로 처리한다. SQL은 `READY` 문서만 대상으로 전교 공통+지정 학과, 입학년도 양 끝 경계, 학년도, 시행 시작·종료일, 문서 유형을 적용한다. 질문은 ingestion과 같은 embedding adapter로 벡터화하며 pgvector cosine distance(`<=>`)를 `score = 1 - distance`로 변환해 설정 가능한 Top-K와 최소 점수로 제한한다. 검색 결과에는 chunk/document ID, 본문·제목, 문서명·원본 URL, 페이지 범위, distance와 score가 포함된다. 단위 테스트와 실제 pgvector Testcontainers 통합 테스트로 필터 전후 결과, 정렬 및 threshold를 검증했다.
+
+### Phase 7. Grounded answer와 검증된 출처
+
+목표: 검색 결과만으로 답변하고 모델이 존재하지 않는 출처를 만들 수 없게 한다.
+
+작업:
+
+1. system/context/question 경계가 있는 prompt template을 작성한다.
+2. 검색 chunk에 요청 범위 내 source id를 부여한다.
+3. Spring AI chat model adapter와 구조화 출력 DTO를 구현한다.
+4. cited chunk id가 retrieval 집합의 부분집합인지 검사한다.
+5. 검증된 DB metadata로 sources를 조립하고 중복 제거한다.
+6. 검색 결과 없음, threshold 미달, 인용 없음과 구조화 출력 실패 시 fallback을 구현한다.
+7. 입학년도 등 조건이 부족한 대표 질문에 `NEEDS_CLARIFICATION`을 반환하는 규칙을 추가한다.
+8. prompt injection 형태의 질문과 문서 본문을 테스트한다.
+
+예상 패키지/파일:
+
+- `backend/src/main/java/com/hanshin/hsu_guide/chat/application/`
+- `backend/src/main/java/com/hanshin/hsu_guide/chat/prompt/`
+- `backend/src/main/java/com/hanshin/hsu_guide/chat/citation/`
+- `backend/src/main/java/com/hanshin/hsu_guide/ai/chat/`
+- `backend/src/test/java/com/hanshin/hsu_guide/chat/`
+
+검증:
+
+- 정상 답변과 하나 이상의 유효 출처 반환
+- 모델이 가짜 chunk id를 반환했을 때 차단
+- 같은 문서·페이지 출처 중복 제거
+- 검색 근거 없음 시 고정 문구와 빈 sources 반환
+- 적용 조건 부족 시 clarification 반환
+- 모델이 문서에 없는 내용을 보완하도록 유도하는 질문 거부
+
+완료 조건:
+
+- `POST /api/chat`의 세 상태 `ANSWERED`, `INSUFFICIENT_EVIDENCE`, `NEEDS_CLARIFICATION`이 계약대로 동작한다.
+- API가 반환한 모든 source를 DB의 검색 chunk까지 역추적할 수 있다.
+
+구현 상태 (2026-09-30): 완료. `POST /api/chat`이 결정적 조건 해석과 pgvector 검색을 호출하고, 검색 chunk에 요청 범위의 `S1..Sn` ID를 부여한 뒤 Spring AI/OpenAI strict JSON Schema 구조화 출력으로 답변 초안을 생성한다. 고정 system message와 JSON 직렬화된 user/context 경계를 사용하며 문서 본문을 신뢰하지 않는 데이터로 취급한다. 서버는 `ANSWERED` 초안의 모든 인용 ID가 실제 검색 집합에 있는지 검사하고, DB의 문서명·페이지·공식 URL로 출처를 조립하며 같은 문서·페이지를 중복 제거한다. 검색 결과 없음, 모델의 근거 부족 판단, 빈·가짜 인용과 구조화 출력 실패는 고정 `INSUFFICIENT_EVIDENCE`로 처리하고, 졸업요건 질문에 학과 또는 입학 연도가 없으면 embedding/LLM 호출 전에 `NEEDS_CLARIFICATION`을 반환한다. provider 장애는 원문을 노출하지 않는 503 Problem Details로 구분한다. Mock 모델과 실제 pgvector Testcontainers 통합 테스트로 세 상태, 출처 검증, prompt injection 격리, 오류와 Swagger 계약을 검증했다.
+
+### Phase 8. Evaluation 기준선
+
+목표: 감각이 아니라 고정 질문과 지표로 RAG 품질을 설명한다.
+
+작업:
+
+1. 공식 문서와 페이지를 사람이 검증한 20~30개 평가 사례를 작성한다.
+2. 질문 유형을 단순 사실, 복수 문서, metadata 충돌, 근거 없음, clarification, prompt injection으로 나눈다.
+3. retrieval-only runner를 먼저 구현한다.
+4. Hit@1, Recall@5, MRR과 filter 정확도를 계산한다.
+5. generation runner에서 기대 키워드, 인용 유효성, 거부율과 latency/token을 기록한다.
+6. 결과를 JSON과 사람이 읽는 Markdown summary로 저장한다.
+7. 최초 vector-only 기준선을 보존한다.
+8. 실패 사례를 extraction, chunking, filtering, ranking, generation 중 하나로 분류한다.
+9. threshold를 정답·오답 score 분포로 조정한다.
+10. 필요성이 확인될 때만 hybrid search 또는 reranking 개선 intent/spec를 작성한다.
+
+예상 파일:
+
+- `backend/src/evaluation/resources/hsu-rag-eval.yaml`
+- `backend/src/evaluation/java/com/hanshin/hsu_guide/evaluation/`
+- `backend/build.gradle`의 별도 source set/task
+- `docs/evaluation/README.md`
+- `docs/evaluation/results/`의 요약 결과
+
+검증:
+
+```powershell
+Set-Location backend
+.\gradlew.bat test
+.\gradlew.bat ragEvaluation
+```
+
+완료 조건:
+
+- 같은 설정과 데이터셋으로 평가를 재실행할 수 있다.
+- 모델, prompt, chunking 버전, Top-K와 filter 설정이 결과에 포함된다.
+- 존재하지 않는 문서나 페이지를 출처로 반환한 사례가 0건이다.
+- 품질 게이트 결과와 대표 실패 사례가 문서화된다.
+
+### Phase 9. 최소 React UI
+
+목표: RAG 흐름을 시연하고 사람이 검색 근거를 점검할 수 있는 최소 화면을 제공한다.
+
+작업:
+
+1. React 프로젝트를 초기화하고 API base URL 환경 설정을 추가한다.
+2. PDF 및 metadata 등록 form을 구현한다.
+3. 등록 문서 목록과 상태를 표시한다.
+4. 질문과 선택 filter form을 구현한다.
+5. 답변 상태에 따라 정상 답변, 근거 부족과 추가 정보 요청을 구분해 표시한다.
+6. 출처의 문서명, 페이지와 공식 URL을 표시한다.
+7. 개발 모드에서 retrieval chunk와 score를 펼쳐 볼 수 있게 한다.
+8. loading, validation, API 오류 상태를 처리한다.
+
+예상 파일:
+
+- `frontend/package.json`
+- `frontend/src/api/`
+- `frontend/src/features/documents/`
+- `frontend/src/features/chat/`
+- `frontend/src/App.*`
+- `frontend/.env.example`
+
+검증:
+
+- 문서 1건 등록 후 목록 반영
+- 질문 후 답변과 출처 표시
+- 근거 부족·clarification·서버 오류 화면 확인
+- production build 성공
+
+완료 조건:
+
+- 사용자가 브라우저에서 핵심 4개 기능을 끝까지 실행할 수 있다.
+- 프런트엔드는 OpenAI API key를 알지 못한다.
+
+### Phase 10. 관찰 가능성, 문서화와 최종 검증
+
+목표: 프로젝트를 다른 개발자가 실행하고 RAG 처리 과정을 설명할 수 있게 마무리한다.
+
+작업:
+
+1. 요청 추적 id와 단계별 latency를 기록한다.
+2. token usage가 제공되면 안전하게 집계한다.
+3. 전체 prompt와 원문을 로그에 남기지 않는지 점검한다.
+4. README에 환경 설정, 실행, 문서 등록, 질문과 evaluation 절차를 작성한다.
+5. Swagger/OpenAPI endpoint와 예시를 정리한다.
+6. Docker Compose부터 프런트엔드까지 clean setup을 검증한다.
+7. 비밀정보, 실제 API key와 불필요한 원본 파일이 commit 대상에 없는지 확인한다.
+8. 최종 evaluation 결과와 알려진 한계를 기록한다.
+
+예상 변경 파일:
+
+- `README.md`
+- `.gitignore`
+- `backend/src/main/resources/application.yaml`
+- 관찰 가능성 관련 backend package
+- `docs/evaluation/`
+
+완료 조건:
+
+- 새 환경에서 README만 보고 실행할 수 있다.
+- `SPEC.md`의 완료 조건을 모두 검증한 체크리스트가 남아 있다.
+- 알려진 한계가 숨겨지지 않고 다음 개선 후보로 기록되어 있다.
+
+## 4. 단계 의존 관계
+
+```text
+Phase 0 호환성 확인
+  ↓
+Phase 1 DB/pgvector
+  ↓
+Phase 2 문서 API 골격
+  ↓
+Phase 3 PDF 추출
+  ↓
+Phase 4 Chunking
+  ↓
+Phase 5 Embedding/Ingestion
+  ↓
+Phase 6 Retrieval
+  ↓
+Phase 7 Grounded Answer
+  ↓
+Phase 8 Evaluation
+  ↓
+Phase 9 React UI
+  ↓
+Phase 10 문서화/최종 검증
+```
+
+Phase 9의 화면 골격은 Phase 2 이후 일부 병행할 수 있지만, 검색·답변 UI의 계약은 Phase 7 API가 안정된 후 확정한다. Tracing은 Phase 10까지 미루되 각 단계의 시간 측정 경계는 처음부터 유지한다.
+
+## 5. 테스트 실행 전략
+
+| 계층 | 외부 의존성 | 기본 CI 포함 | 목적 |
+|---|---|---:|---|
+| 단위 테스트 | 없음 | O | chunking, filtering, prompt, citation 규칙 |
+| DB 통합 테스트 | 격리된 PostgreSQL/pgvector | O | migration, vector 검색, metadata 조건 |
+| Mock AI 통합 테스트 | Mock adapter | O | ingestion/chat 전체 흐름 |
+| OpenAI smoke test | 실제 OpenAI | X | 모델 연결과 응답 형식 확인 |
+| RAG evaluation | 실제 DB와 OpenAI | 수동/별도 job | 품질·성능 비교 |
+
+각 Phase가 끝날 때 최소한 기본 테스트를 다시 실행한다. 실제 OpenAI 호출 실패를 제품 로직 실패와 혼동하지 않도록 별도 task와 결과 파일을 사용한다.
+
+## 6. 주요 위험과 대응 순서
+
+| 위험 | 탐지 방법 | 우선 대응 |
+|---|---|---|
+| 표의 행·열이 깨짐 | 샘플 페이지와 추출 텍스트 수동 비교 | 표 문서 chunking 보정 또는 문서별 전처리 |
+| 정답이 여러 chunk로 분리됨 | Recall@5 실패 사례와 chunk preview | heading/문단 경계 및 크기 조정 |
+| 과거 규정 검색 | filter 전후 결과 비교 | 입학년도·시행 기간 metadata 보강 |
+| 정확한 숫자·조항 검색 실패 | keyword 질문군의 MRR 하락 | hybrid search 실험 |
+| LLM이 가짜 출처 생성 | citation validator 테스트 | 검색 id 부분집합 검증 및 fallback |
+| 문서에 없는 답변 생성 | 근거 없음 평가군 | threshold, prompt, 유효 인용 필수화 |
+| 업로드 요청 timeout | 실제 10~20개 문서 ingestion 시간 | 비동기 전환을 별도 spec 변경으로 결정 |
+| embedding 모델 변경 | 시작 시 차원 불일치 | 재색인 명령과 모델 버전 기록 |
+| 비용 증가 | token과 호출 수 기록 | batch 크기, context 크기와 평가 실행 횟수 조절 |
+
+## 7. MVP 체크리스트
+
+- [x] 기술 버전과 embedding 차원 고정
+- [x] Docker Compose 및 pgvector migration
+- [x] 문서 metadata와 중복 방지
+- [x] 페이지별 PDF 추출
+- [x] 조항·문단 기반 chunking (저장 연결 제외)
+- [x] embedding과 원자적 저장
+- [x] metadata filter + vector Top-K 검색
+- [x] grounded prompt와 구조화 출력
+- [x] 서버 측 citation 검증
+- [x] 근거 부족 및 clarification 처리
+- [x] 문서 등록/목록 Swagger 확인
+- [x] chat Swagger 확인
+- [ ] 20~30개 evaluation dataset
+- [ ] retrieval/generation/performance 결과
+- [ ] 최소 React UI
+- [ ] README와 비밀정보 점검
+
+## 8. 계획 변경 규칙
+
+- 목표와 비범위가 바뀌면 `INTENT.md`를 먼저 변경한다.
+- API, 데이터 모델, 품질 게이트 또는 핵심 정책이 바뀌면 `SPEC.md`를 먼저 변경한다.
+- 파일, 구현 순서, 위험 또는 검증 방법이 바뀌면 코드와 같은 변경 단위에서 `PLAN.md`를 갱신한다.
+- 단순히 일정이 늦어졌다는 이유로 evaluation, 출처 검증 또는 근거 부족 처리를 생략하지 않는다.
