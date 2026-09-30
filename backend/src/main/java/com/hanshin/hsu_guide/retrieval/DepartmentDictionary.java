@@ -14,11 +14,33 @@ public final class DepartmentDictionary {
 	private final List<String> namesByLength;
 
 	public DepartmentDictionary(List<String> departments) {
+		this(departments, Map.of());
+	}
+
+	/**
+	 * @param aliasesByDepartment student abbreviations and former names for each canonical department,
+	 *                            e.g. "컴퓨터공학부" to ["컴공", "컴퓨터공학과"]
+	 */
+	public DepartmentDictionary(List<String> departments, Map<String, List<String>> aliasesByDepartment) {
 		Map<String, String> names = new LinkedHashMap<>();
 		for (String department : departments) {
 			String canonical = department.trim().replaceAll("\\s+", " ");
 			names.putIfAbsent(normalize(canonical), canonical);
 		}
+		Map<String, String> canonicalNames = Map.copyOf(names);
+		aliasesByDepartment.forEach((department, aliases) -> {
+			String canonical = canonicalNames.get(normalize(department));
+			if (canonical == null) {
+				throw new IllegalArgumentException("Department alias target is not a known department: " + department);
+			}
+			for (String alias : aliases) {
+				String previous = names.putIfAbsent(normalize(alias), canonical);
+				if (previous != null && !previous.equals(canonical)) {
+					throw new IllegalArgumentException(
+							"Department alias '" + alias + "' already refers to " + previous + ".");
+				}
+			}
+		});
 		this.canonicalByNormalizedName = Map.copyOf(names);
 		this.namesByLength = names.keySet().stream()
 				.sorted(Comparator.comparingInt(String::length).reversed())
@@ -61,10 +83,11 @@ public final class DepartmentDictionary {
 				.toList();
 	}
 
+	/** Ignores case, spaces and the separators students type between "AI" and "SW" (·, •, ., - …). */
 	private static String normalize(String value) {
 		return Normalizer.normalize(value, Normalizer.Form.NFKC)
 				.toLowerCase(Locale.ROOT)
-				.replaceAll("[\\s·ㆍ._-]+", "");
+				.replaceAll("[\\s·ㆍ•∙⦁‧._-]+", "");
 	}
 
 	private record Mention(int start, int end, String canonicalName) {

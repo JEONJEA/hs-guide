@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -99,6 +100,52 @@ class QueryFilterResolverTest {
 		QueryCriteria criteria = resolver.resolve("리스타트장학금은 누가 받을 수 있어?", filters);
 
 		assertThat(criteria.documentTypes()).containsExactly(DocumentType.SCHOLARSHIP_GUIDE);
+	}
+
+	@Test
+	void expandsTwoDigitAdmissionAndAcademicYears() {
+		QueryFilterResolver withAliases = new QueryFilterResolver(new DepartmentDictionary(
+				List.of("컴퓨터공학부"), Map.of("컴퓨터공학부", List.of("컴공"))));
+
+		QueryCriteria abbreviated = withAliases.resolve("21학번 컴공 졸업요건 뭐야?", QueryFilters.empty());
+		assertThat(abbreviated.department()).isEqualTo("컴퓨터공학부");
+		assertThat(abbreviated.admissionYear()).isEqualTo(2021);
+		assertThat(abbreviated.documentTypes()).containsExactly(DocumentType.GRADUATION_REQUIREMENTS);
+
+		assertThat(resolver.resolve("20년도 입학생 졸업학점", QueryFilters.empty()).admissionYear()).isEqualTo(2020);
+		assertThat(resolver.resolve("19년에 입학했어요", QueryFilters.empty()).admissionYear()).isEqualTo(2019);
+		assertThat(resolver.resolve("99학번도 되나요", QueryFilters.empty()).admissionYear()).isEqualTo(1999);
+		assertThat(resolver.resolve("26학년도 학사일정", QueryFilters.empty()).academicYear()).isEqualTo(2026);
+	}
+
+	@Test
+	void ignoresTwoDigitNumbersThatAreNotYears() {
+		QueryCriteria criteria = resolver.resolve("12학점 미만이면 장학금 못 받아? 3월 입학식은 언제야?", QueryFilters.empty());
+
+		assertThat(criteria.admissionYear()).isNull();
+		assertThat(criteria.academicYear()).isNull();
+		assertThat(resolver.resolve("2021학번 졸업요건", QueryFilters.empty()).admissionYear()).isEqualTo(2021);
+	}
+
+	@Test
+	void treatsAliasAndCanonicalNameAsTheSameDepartmentInConflictCheck() {
+		QueryFilterResolver withAliases = new QueryFilterResolver(new DepartmentDictionary(
+				List.of("컴퓨터공학부"), Map.of("컴퓨터공학부", List.of("컴공"))));
+		QueryFilters filters = new QueryFilters("컴공", 2021, null, List.of(), null);
+
+		QueryCriteria criteria = withAliases.resolve("컴퓨터공학부 21학번 졸업요건", filters);
+
+		assertThat(criteria.department()).isEqualTo("컴퓨터공학부");
+		assertThat(criteria.admissionYear()).isEqualTo(2021);
+	}
+
+	@Test
+	void rejectsTwoDigitYearThatConflictsWithExplicitFilter() {
+		QueryFilters filters = new QueryFilters(null, 2023, null, List.of(), null);
+
+		assertThatThrownBy(() -> resolver.resolve("21학번 졸업요건", filters))
+				.isInstanceOf(QueryFilterConflictException.class)
+				.hasMessageContaining("admissionYear");
 	}
 
 	@Test

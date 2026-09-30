@@ -94,7 +94,7 @@ DB만 중지할 때는 `docker compose down`을 사용합니다. 저장 데이�
 
 ## 채팅 API
 
-`POST /api/chat`은 질문에서 학과·입학 연도·학년도·문서 유형을 해석하고 metadata filter와 pgvector Top-K 검색을 적용합니다. 검색된 chunk만 구조화된 답변 모델에 전달하며, 모델이 반환한 `S1` 형식의 인용 ID를 서버가 실제 검색 결과와 대조한 후 DB의 문서명·페이지·공식 URL로 출처를 구성합니다.
+`POST /api/chat`은 질문에서 학과·입학 연도·학년도·문서 유형을 해석하고 metadata filter와 pgvector Top-K 검색을 적용합니다. `21학번` 같은 두 자리 학번과 `컴공` 같은 학과 별칭도 해석하며, 별칭은 `application.yaml`의 `hsu.retrieval.department-aliases`에서 관리합니다. 검색된 chunk만 구조화된 답변 모델에 전달하며, 모델이 반환한 `S1` 형식의 인용 ID를 서버가 실제 검색 결과와 대조한 후 DB의 문서명·페이지·공식 URL로 출처를 구성합니다.
 
 ```json
 {
@@ -118,7 +118,7 @@ DB만 중지할 때는 `docker compose down`을 사용합니다. 저장 데이�
 
 ## RAG 평가
 
-사람이 정답 페이지를 확인한 36개 질문으로 조건 해석, 검색, 답변 품질을 측정합니다. 로컬 DB에 문서가 등록되어 있어야 하며, `OPENAI_API_KEY`는 셸 환경변수나 루트 `.env`에서 읽습니다.
+사람이 정답 페이지를 확인한 40개 질문으로 조건 해석, 검색, 답변 품질을 측정합니다. 로컬 DB에 문서가 등록되어 있어야 하며, `OPENAI_API_KEY`는 셸 환경변수나 루트 `.env`에서 읽습니다.
 
 ```powershell
 Set-Location backend

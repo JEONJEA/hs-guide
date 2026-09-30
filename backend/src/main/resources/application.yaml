@@ -74,5 +74,29 @@ hsu:
       - 재활상담학
       - 심리·아동학
       - 특수체육학
+    # Names students actually type. Every alias is matched as a substring of the question, so short
+    # aliases that occur inside ordinary words are excluded ("국문" is in "중국문화", "영문" in "영문 이름",
+    # "한국사" in "한국사회"). Each department must appear in the departments list above.
+    department-aliases:
+      - department: 컴퓨터공학부
+        aliases: [컴공, 컴공과, 컴퓨터공학과, 컴퓨터공학전공]
+      - department: 소프트웨어융합학부
+        aliases: [소융, 소융과, 소프트웨어융합학과, 소프트웨어융합전공]
+      - department: AI·SW계열
+        aliases: [AI·SW, AI·SW학, AI·SW학과, 인공지능계열, 인공지능학과]
+      - department: 사회복지학
+        aliases: [사복, 사복과]
+      - department: 특수체육학
+        aliases: [특체, 특체과]
+      - department: 문예창작학
+        aliases: [문창, 문창과]
+      - department: 한국어문학
+        aliases: [국문과, 국어국문, 국어국문학과]
+      - department: 영어영문학
+        aliases: [영문과, 영어영문]
+      - department: 심리·아동학
+        aliases: [심리아동, 아동심리, 심리아동학부]
+      - department: 미디어영상광고홍보학
+        aliases: [광고홍보, 미디어영상광고홍보학부]
   chat:
     max-completion-tokens: ${HSU_CHAT_MAX_COMPLETION_TOKENS:3000}

@@ -11,7 +11,7 @@ public class RetrievalConfiguration {
 
 	@Bean
 	DepartmentDictionary departmentDictionary(RetrievalProperties properties) {
-		return new DepartmentDictionary(properties.departments());
+		return new DepartmentDictionary(properties.departments(), properties.aliasesByDepartment());
 	}
 
 	@Bean

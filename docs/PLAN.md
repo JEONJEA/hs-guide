@@ -377,6 +377,8 @@ Set-Location backend
 
 후속 수정 2 (2026-09-30): 판독 불가 다전공 길잡이를 제외하고, 등록 시 깨진 문자 비율 검사(`UNREADABLE_TEXT`, 422, `PDF_TEXT_UNREADABLE`)를 추가했다. 2026 정시 모집요강(`ADMISSION_GUIDE`)을 추가하면서 NUL 글머리 기호 저장 실패와 날짜 줄 heading 오인식을 고쳤고, `heading-paragraph-v3`로 전체를 재색인했다. 36문항 기준 상태 정확도 0.972, Recall@5 1.000, 출처 정확도 0.966이며 졸업요건 5문항은 계속 정답이다. 줄임말 해석과 token 사용량 수집이 남아 있다.
 
+질문 조건 정규화 (2026-09-30): 두 자리 학번·학년도 해석, 설정 기반 학과 별칭 사전, `AI SW`·`AI•SW` 등 구분자 통합, 명시 filter 별칭과 질문 정식 이름의 동일 취급을 추가했다. 줄임말 문항을 4개 추가한 40문항 기준 조건 해석 정확도 1.000, 상태 정확도 1.000, Hit@1 0.882, 출처 정확도 0.980이다. 학과 사전 자체가 27개 이름뿐이라 `IT경영학` 등 일부 학과를 인식하지 못하는 문제와 여러 페이지에 나뉜 답의 검색 한계가 남아 있다.
+
 ### Phase 9. 최소 React UI
 
 목표: RAG 흐름을 시연하고 사람이 검색 근거를 점검할 수 있는 최소 화면을 제공한다.
@@ -510,7 +512,7 @@ Phase 9의 화면 골격은 Phase 2 이후 일부 병행할 수 있지만, 검�
 - [x] 근거 부족 및 clarification 처리
 - [x] 문서 등록/목록 Swagger 확인
 - [x] chat Swagger 확인
-- [x] 20~30개 evaluation dataset (36문항)
+- [x] 20~30개 evaluation dataset (40문항)
 - [x] retrieval/generation/performance 결과 (token 사용량 제외)
 - [ ] 최소 React UI
 - [ ] README와 비밀정보 점검

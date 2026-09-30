@@ -21,7 +21,7 @@ class ChatServiceTest {
 
 	@Test
 	void deduplicatesCitedChunksFromTheSameDocumentAndPageRange() {
-		RetrievalProperties properties = new RetrievalProperties(5, 0.0, List.of("컴퓨터공학부"));
+		RetrievalProperties properties = new RetrievalProperties(5, 0.0, List.of("컴퓨터공학부"), List.of());
 		QueryFilterResolver resolver = new QueryFilterResolver(new DepartmentDictionary(properties.departments()));
 		List<RetrievedChunk> chunks = List.of(
 				chunk(1, "첫 번째 조각"),

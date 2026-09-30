@@ -18,7 +18,7 @@ class RetrievalServiceTest {
 			return List.of(new float[]{1.0f, 0.0f});
 		};
 		CapturingSearchStore searchStore = new CapturingSearchStore();
-		RetrievalProperties properties = new RetrievalProperties(5, 0.35, List.of("컴퓨터공학부"));
+		RetrievalProperties properties = new RetrievalProperties(5, 0.35, List.of("컴퓨터공학부"), List.of());
 		QueryFilterResolver resolver = new QueryFilterResolver(new DepartmentDictionary(properties.departments()));
 		RetrievalService service = new RetrievalService(
 				resolver,

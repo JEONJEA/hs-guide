@@ -4,6 +4,9 @@ import com.hanshin.hsu_guide.ingestion.chunk.ChunkingProperties;
 import com.hanshin.hsu_guide.ingestion.chunk.DocumentChunker;
 import com.hanshin.hsu_guide.ingestion.embedding.ChunkEmbeddingClient;
 import com.hanshin.hsu_guide.ingestion.embedding.IngestionProperties;
+import com.hanshin.hsu_guide.retrieval.QueryCriteria;
+import com.hanshin.hsu_guide.retrieval.QueryFilterResolver;
+import com.hanshin.hsu_guide.retrieval.QueryFilters;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.embedding.EmbeddingModel;
@@ -55,6 +58,16 @@ class HsuGuideApplicationTests extends PostgresIntegrationTestSupport {
 		assertThat(((HikariDataSource) dataSource).getDataSourceProperties()
 				.getProperty("logServerErrorDetail")).isEqualTo("false");
 		assertThat(chunkEmbeddingClient).isNotNull();
+	}
+
+	@Test
+	void bindsConfiguredDepartmentAliases(@Autowired QueryFilterResolver resolver) {
+		QueryCriteria criteria = resolver.resolve("21학번 컴공 졸업요건", QueryFilters.empty());
+
+		assertThat(criteria.department()).isEqualTo("컴퓨터공학부");
+		assertThat(criteria.admissionYear()).isEqualTo(2021);
+		assertThat(resolver.resolve("24학번 AI SW 졸업학점", QueryFilters.empty()).department()).isEqualTo("AI·SW계열");
+		assertThat(resolver.resolve("사복 23학번 졸업요건", QueryFilters.empty()).department()).isEqualTo("사회복지학");
 	}
 
 }
