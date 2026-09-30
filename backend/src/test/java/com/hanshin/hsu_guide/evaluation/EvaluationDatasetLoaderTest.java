@@ -28,7 +28,9 @@ class EvaluationDatasetLoaderTest {
 	void bundledDatasetIsValidAndCoversEverySpecCategory() throws IOException {
 		EvaluationDataset dataset = loader.load(bundledDataset());
 
-		assertThat(dataset.cases()).hasSizeBetween(20, 40);
+		assertThat(dataset.cases()).hasSizeBetween(20, 60);
+		assertThat(dataset.cases()).anySatisfy(evaluationCase ->
+				assertThat(evaluationCase.followUpAnswer()).isNotBlank());
 		assertThat(dataset.sha256()).hasSize(64);
 		Set<CaseCategory> categories = dataset.cases().stream()
 				.map(EvaluationCase::category)

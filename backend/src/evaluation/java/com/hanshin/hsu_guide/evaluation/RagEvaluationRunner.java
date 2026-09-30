@@ -3,7 +3,8 @@ package com.hanshin.hsu_guide.evaluation;
 import com.hanshin.hsu_guide.chat.application.AnswerSource;
 import com.hanshin.hsu_guide.chat.application.ChatOutcome;
 import com.hanshin.hsu_guide.chat.application.ChatService;
-import com.hanshin.hsu_guide.chat.application.ClarificationPolicy;
+import com.hanshin.hsu_guide.chat.application.FollowUp;
+import com.hanshin.hsu_guide.chat.application.PreparedQuestion;
 import com.hanshin.hsu_guide.evaluation.CaseResult.AnswerSourceResult;
 import com.hanshin.hsu_guide.evaluation.CaseResult.GenerationResult;
 import com.hanshin.hsu_guide.evaluation.CaseResult.ResolvedCriteria;
@@ -15,7 +16,7 @@ import com.hanshin.hsu_guide.ingestion.chunk.ChunkingProperties;
 import com.hanshin.hsu_guide.retrieval.QueryCriteria;
 import com.hanshin.hsu_guide.retrieval.QueryEmbeddingClient;
 import com.hanshin.hsu_guide.retrieval.QueryFilterConflictException;
-import com.hanshin.hsu_guide.retrieval.QueryFilterResolver;
+import com.hanshin.hsu_guide.retrieval.QueryFilters;
 import com.hanshin.hsu_guide.retrieval.RetrievalProperties;
 import com.hanshin.hsu_guide.retrieval.RetrievedChunk;
 import com.hanshin.hsu_guide.retrieval.VectorSearchStore;
@@ -24,8 +25,6 @@ import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.io.PrintStream;
-import java.time.Clock;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -34,13 +33,12 @@ import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
 /**
- * Runs the evaluation dataset against the real application beans: the deterministic resolver,
- * the query embedding adapter, pgvector search and, in full mode, the chat service.
+ * Runs the evaluation dataset against the real application beans: the chat service's question
+ * preparation (conditions and clarification), the query embedding adapter, pgvector search and, in
+ * full mode, the complete chat flow.
  */
 public final class RagEvaluationRunner {
 
-	private final QueryFilterResolver filterResolver;
-	private final ClarificationPolicy clarificationPolicy;
 	private final QueryEmbeddingClient embeddingClient;
 	private final VectorSearchStore searchStore;
 	private final RetrievalProperties retrievalProperties;
@@ -48,11 +46,8 @@ public final class RagEvaluationRunner {
 	private final ChatService chatService;
 	private final JdbcTemplate jdbcTemplate;
 	private final Environment environment;
-	private final Clock clock;
 
 	private RagEvaluationRunner(ApplicationContext context) {
-		this.filterResolver = context.getBean(QueryFilterResolver.class);
-		this.clarificationPolicy = context.getBean(ClarificationPolicy.class);
 		this.embeddingClient = context.getBean(QueryEmbeddingClient.class);
 		this.searchStore = context.getBean(VectorSearchStore.class);
 		this.retrievalProperties = context.getBean(RetrievalProperties.class);
@@ -60,7 +55,6 @@ public final class RagEvaluationRunner {
 		this.chatService = context.getBean(ChatService.class);
 		this.jdbcTemplate = context.getBean(JdbcTemplate.class);
 		this.environment = context.getEnvironment();
-		this.clock = context.getBean(Clock.class);
 	}
 
 	public static RagEvaluationRunner from(ApplicationContext context) {
@@ -115,13 +109,23 @@ public final class RagEvaluationRunner {
 
 	private CaseResult runCase(EvaluationCase evaluationCase, EvaluationMode mode, Set<SourceLocation> storedLocations) {
 		QueryCriteria criteria = null;
+		String searchQuestion = null;
 		String criteriaError = null;
 		OutcomeStatus deterministicStatus = null;
 		try {
-			criteria = withReferenceDate(filterResolver.resolve(
+			PreparedQuestion prepared = chatService.prepare(
 					evaluationCase.question(),
-					evaluationCase.filters().toQueryFilters()));
-			if (clarificationPolicy.clarificationFor(criteria).isPresent()) {
+					evaluationCase.filters().toQueryFilters(),
+					null);
+			if (evaluationCase.followUpAnswer() != null && prepared.needsClarification()) {
+				prepared = chatService.prepare(
+						evaluationCase.followUpAnswer(),
+						QueryFilters.empty(),
+						new FollowUp(prepared.originalQuestion(), withoutReferenceDate(prepared.criteria())));
+			}
+			criteria = prepared.criteria();
+			searchQuestion = prepared.searchQuestion();
+			if (prepared.needsClarification()) {
 				deterministicStatus = OutcomeStatus.NEEDS_CLARIFICATION;
 			}
 		}
@@ -138,7 +142,7 @@ public final class RagEvaluationRunner {
 			criteriaCorrect = criteria != null && evaluationCase.expectedCriteria().matches(criteria);
 		}
 
-		RetrievalResult retrieval = criteria == null ? null : retrieve(evaluationCase, criteria);
+		RetrievalResult retrieval = criteria == null ? null : retrieve(evaluationCase, searchQuestion, criteria);
 		GenerationResult generation = mode == EvaluationMode.FULL
 				? generate(evaluationCase, storedLocations)
 				: null;
@@ -146,7 +150,9 @@ public final class RagEvaluationRunner {
 		return new CaseResult(
 				evaluationCase.id(),
 				evaluationCase.category(),
-				evaluationCase.question(),
+				evaluationCase.followUpAnswer() == null
+						? evaluationCase.question()
+						: evaluationCase.question() + " → (후속 답변) " + evaluationCase.followUpAnswer(),
 				evaluationCase.tags(),
 				evaluationCase.knownGap(),
 				evaluationCase.expectedStatus(),
@@ -160,13 +166,13 @@ public final class RagEvaluationRunner {
 				generation);
 	}
 
-	private RetrievalResult retrieve(EvaluationCase evaluationCase, QueryCriteria criteria) {
+	private RetrievalResult retrieve(EvaluationCase evaluationCase, String searchQuestion, QueryCriteria criteria) {
 		List<ExpectedSource> expected = evaluationCase.expectedSources();
 		boolean hasExpectedSources = !expected.isEmpty();
 		long started = System.nanoTime();
 		float[] embedding;
 		try {
-			embedding = embeddingClient.embed(evaluationCase.question());
+			embedding = embeddingClient.embed(searchQuestion);
 		}
 		catch (RuntimeException exception) {
 			return new RetrievalResult(List.of(), hasExpectedSources, null, hasExpectedSources ? 0.0 : null,
@@ -217,6 +223,15 @@ public final class RagEvaluationRunner {
 		ChatOutcome outcome;
 		try {
 			outcome = chatService.answer(evaluationCase.question(), evaluationCase.filters().toQueryFilters());
+			// A two-turn case answers the clarification the way a chat client would.
+			if (evaluationCase.followUpAnswer() != null && outcome.clarification() != null) {
+				outcome = chatService.answer(
+						evaluationCase.followUpAnswer(),
+						QueryFilters.empty(),
+						new FollowUp(
+								outcome.clarification().originalQuestion(),
+								outcome.clarification().resolvedFilters()));
+			}
 		}
 		catch (QueryFilterConflictException exception) {
 			return generationWithoutAnswer(evaluationCase, OutcomeStatus.FILTER_CONFLICT, started, null);
@@ -287,17 +302,14 @@ public final class RagEvaluationRunner {
 				resultSet.getInt("page_end"))));
 	}
 
-	/** Mirrors ChatService: retrieval is filtered by the current date when no reference date is given. */
-	private QueryCriteria withReferenceDate(QueryCriteria criteria) {
-		if (criteria.referenceDate() != null) {
-			return criteria;
-		}
-		return new QueryCriteria(
+	/** The clarification state carries filters only; the reference date is set again on the next turn. */
+	private static QueryFilters withoutReferenceDate(QueryCriteria criteria) {
+		return new QueryFilters(
 				criteria.department(),
 				criteria.admissionYear(),
 				criteria.academicYear(),
 				criteria.documentTypes(),
-				LocalDate.now(clock));
+				null);
 	}
 
 	private static ResolvedCriteria resolved(QueryCriteria criteria) {

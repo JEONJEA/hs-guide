@@ -1,5 +1,6 @@
 package com.hanshin.hsu_guide.chat.application;
 
+import com.hanshin.hsu_guide.document.domain.DocumentType;
 import com.hanshin.hsu_guide.retrieval.QueryCriteria;
 import com.hanshin.hsu_guide.retrieval.QueryFilterResolver;
 import com.hanshin.hsu_guide.retrieval.QueryFilters;
@@ -42,17 +43,24 @@ public final class ChatService {
 	}
 
 	public ChatOutcome answer(String question, QueryFilters filters) {
-		QueryCriteria criteria = withReferenceDate(filterResolver.resolve(question, filters));
-		var clarification = clarificationPolicy.clarificationFor(criteria);
-		if (clarification.isPresent()) {
+		return answer(question, filters, null);
+	}
+
+	public ChatOutcome answer(String question, QueryFilters filters, FollowUp followUp) {
+		PreparedQuestion prepared = prepare(question, filters, followUp);
+		if (prepared.needsClarification()) {
 			return new ChatOutcome(
-					clarification.get(),
+					prepared.clarification().message(),
 					ChatStatus.NEEDS_CLARIFICATION,
 					List.of(),
-					new RetrievalSummary(retrievalProperties.topK(), 0));
+					new RetrievalSummary(retrievalProperties.topK(), 0),
+					new ClarificationState(
+							prepared.originalQuestion(),
+							prepared.clarification().missingFields(),
+							toFilters(prepared.criteria())));
 		}
 
-		RetrievalResponse retrieval = retrievalService.retrieve(question, criteria);
+		RetrievalResponse retrieval = retrievalService.retrieve(prepared.searchQuestion(), prepared.criteria());
 		if (retrieval.chunks().isEmpty()) {
 			return insufficient(retrieval.topK(), 0);
 		}
@@ -60,7 +68,7 @@ public final class ChatService {
 		GroundedContext context = GroundedContext.from(retrieval.chunks());
 		AnswerDraft draft;
 		try {
-			draft = answerGenerator.generate(question, context);
+			draft = answerGenerator.generate(prepared.searchQuestion(), context);
 		}
 		catch (InvalidAnswerDraftException exception) {
 			return insufficient(retrieval.topK(), retrieval.chunks().size());
@@ -81,6 +89,49 @@ public final class ChatService {
 				new RetrievalSummary(retrieval.topK(), retrieval.chunks().size()));
 	}
 
+	/**
+	 * Resolves the conditions and the text to search with. When the student answers a clarification,
+	 * conditions stated in the answer fill in or replace the earlier ones and the original question is
+	 * searched together with the answer. An answer that states no condition is a new question.
+	 */
+	public PreparedQuestion prepare(String question, QueryFilters filters, FollowUp followUp) {
+		QueryCriteria stated = filterResolver.resolve(question, filters);
+		QueryCriteria criteria = stated;
+		String searchQuestion = question;
+		String originalQuestion = question;
+		if (followUp != null && statesCondition(stated)) {
+			QueryCriteria previous = filterResolver.resolve(followUp.originalQuestion(), followUp.resolvedFilters());
+			criteria = merge(previous, stated);
+			searchQuestion = followUp.originalQuestion() + "\n" + question;
+			originalQuestion = followUp.originalQuestion();
+		}
+		criteria = withReferenceDate(criteria);
+		return new PreparedQuestion(
+				searchQuestion,
+				originalQuestion,
+				criteria,
+				clarificationPolicy.clarificationFor(criteria).orElse(null));
+	}
+
+	private boolean statesCondition(QueryCriteria criteria) {
+		return criteria.department() != null
+				|| criteria.admissionYear() != null
+				|| criteria.academicYear() != null;
+	}
+
+	/** The latest answer wins, so a student can also correct an earlier condition. */
+	private QueryCriteria merge(QueryCriteria previous, QueryCriteria stated) {
+		List<DocumentType> documentTypes = stated.documentTypes().isEmpty()
+				? previous.documentTypes()
+				: stated.documentTypes();
+		return new QueryCriteria(
+				stated.department() != null ? stated.department() : previous.department(),
+				stated.admissionYear() != null ? stated.admissionYear() : previous.admissionYear(),
+				stated.academicYear() != null ? stated.academicYear() : previous.academicYear(),
+				documentTypes,
+				null);
+	}
+
 	private QueryCriteria withReferenceDate(QueryCriteria criteria) {
 		if (criteria.referenceDate() != null) {
 			return criteria;
@@ -91,6 +142,15 @@ public final class ChatService {
 				criteria.academicYear(),
 				criteria.documentTypes(),
 				LocalDate.now(clock));
+	}
+
+	private static QueryFilters toFilters(QueryCriteria criteria) {
+		return new QueryFilters(
+				criteria.department(),
+				criteria.admissionYear(),
+				criteria.academicYear(),
+				criteria.documentTypes(),
+				null);
 	}
 
 	private ChatOutcome insufficient(int topK, int returnedChunkCount) {

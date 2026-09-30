@@ -2,13 +2,21 @@ package com.hanshin.hsu_guide.chat.application;
 
 import java.util.List;
 
+/**
+ * @param clarification present only when {@code status} is {@link ChatStatus#NEEDS_CLARIFICATION}
+ */
 public record ChatOutcome(
 		String answer,
 		ChatStatus status,
 		List<AnswerSource> sources,
-		RetrievalSummary retrieval) {
+		RetrievalSummary retrieval,
+		ClarificationState clarification) {
 
 	public ChatOutcome {
 		sources = List.copyOf(sources);
+	}
+
+	public ChatOutcome(String answer, ChatStatus status, List<AnswerSource> sources, RetrievalSummary retrieval) {
+		this(answer, status, sources, retrieval, null);
 	}
 }

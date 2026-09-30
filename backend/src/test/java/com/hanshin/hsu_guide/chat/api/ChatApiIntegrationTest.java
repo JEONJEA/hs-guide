@@ -21,7 +21,9 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.ObjectMapper;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -45,6 +47,9 @@ class ChatApiIntegrationTest extends PostgresIntegrationTestSupport {
 
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
+
+	@Autowired
+	private ObjectMapper objectMapper;
 
 	@Autowired
 	private TestEmbeddingClient embeddingClient;
@@ -108,10 +113,53 @@ class ChatApiIntegrationTest extends PostgresIntegrationTestSupport {
 				.andExpect(jsonPath("$.answer").value(
 						"정확한 졸업요건을 확인하려면 학과와 입학 연도(학번)를 알려주세요."))
 				.andExpect(jsonPath("$.sources").isEmpty())
-				.andExpect(jsonPath("$.retrieval.returnedChunkCount").value(0));
+				.andExpect(jsonPath("$.retrieval.returnedChunkCount").value(0))
+				.andExpect(jsonPath("$.clarification.originalQuestion").value("졸업요건을 알려줘"))
+				.andExpect(jsonPath("$.clarification.missingFields[0]").value("department"))
+				.andExpect(jsonPath("$.clarification.missingFields[1]").value("admissionYear"))
+				.andExpect(jsonPath("$.clarification.resolvedFilters.documentTypes[0]").value("GRADUATION_REQUIREMENTS"));
 
 		assertThat(embeddingClient.calls).isZero();
 		assertThat(answerGenerator.calls).isZero();
+	}
+
+	@Test
+	void continuesOriginalQuestionWhenClientEchoesClarification() throws Exception {
+		insertReadyChunk("졸업학점 표", "GRADUATION_REQUIREMENTS", "(2021학번부터 적용) 컴퓨터공학부 72 36 130", 3, 3);
+		answerGenerator.draft = new AnswerDraft(AnswerDecision.ANSWERED, "단일전공 72학점입니다.", List.of("S1"));
+
+		String firstResponse = mockMvc.perform(post("/api/chat")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"question\":\"컴공 졸업요건 알려줘\"}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("NEEDS_CLARIFICATION"))
+				.andExpect(jsonPath("$.clarification.missingFields[0]").value("admissionYear"))
+				.andExpect(jsonPath("$.clarification.resolvedFilters.department").value("컴퓨터공학부"))
+				.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		String echoed = objectMapper.readTree(firstResponse).get("clarification").toString();
+
+		mockMvc.perform(post("/api/chat")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"question\":\"21학번이요\",\"clarification\":" + echoed + "}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("ANSWERED"))
+				.andExpect(jsonPath("$.answer").value("단일전공 72학점입니다."))
+				.andExpect(jsonPath("$.sources[0].document").value("졸업학점 표"))
+				.andExpect(jsonPath("$.clarification").isEmpty());
+
+		assertThat(answerGenerator.question).isEqualTo("컴공 졸업요건 알려줘\n21학번이요");
+		assertThat(embeddingClient.calls).isEqualTo(1);
+	}
+
+	@Test
+	void rejectsClarificationWithoutOriginalQuestion() throws Exception {
+		mockMvc.perform(post("/api/chat")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"question":"21학번이요","clarification":{"originalQuestion":" ","resolvedFilters":{}}}
+								"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
 	}
 
 	@Test
@@ -189,16 +237,21 @@ class ChatApiIntegrationTest extends PostgresIntegrationTestSupport {
 	}
 
 	private void insertReadyChunk(String title, String content, int pageStart, int pageEnd) {
+		insertReadyChunk(title, "ACADEMIC_GUIDE", content, pageStart, pageEnd);
+	}
+
+	private void insertReadyChunk(String title, String documentType, String content, int pageStart, int pageEnd) {
 		Long documentId = jdbcTemplate.queryForObject("""
 				INSERT INTO documents (
 				    title, original_file_name, document_type, category,
 				    source_url, file_hash, status, page_count
-				) VALUES (?, ?, 'ACADEMIC_GUIDE', '학적', ?, ?, 'READY', ?)
+				) VALUES (?, ?, ?, '학적', ?, ?, 'READY', ?)
 				RETURNING id
 				""",
 				Long.class,
 				title,
 				title + ".pdf",
+				documentType,
 				"https://www.hs.ac.kr/leave",
 				String.format("%064x", Math.abs(title.hashCode())),
 				pageEnd);
@@ -255,6 +308,7 @@ class ChatApiIntegrationTest extends PostgresIntegrationTestSupport {
 
 	static final class TestAnswerGenerator implements GroundedAnswerGenerator {
 		private int calls;
+		private String question;
 		private GroundedContext context;
 		private AnswerDraft draft;
 		private RuntimeException failure;
@@ -263,6 +317,7 @@ class ChatApiIntegrationTest extends PostgresIntegrationTestSupport {
 		@Override
 		public AnswerDraft generate(String question, GroundedContext context) {
 			calls++;
+			this.question = question;
 			this.context = context;
 			if (failure != null) {
 				throw failure;
@@ -275,6 +330,7 @@ class ChatApiIntegrationTest extends PostgresIntegrationTestSupport {
 
 		void reset() {
 			calls = 0;
+			question = null;
 			context = null;
 			draft = new AnswerDraft(
 					AnswerDecision.ANSWERED,

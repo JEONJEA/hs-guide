@@ -21,4 +21,12 @@ public record ChatFilters(
 	public QueryFilters toQueryFilters() {
 		return new QueryFilters(department, admissionYear, academicYear, documentTypes, null);
 	}
+
+	public static ChatFilters from(QueryFilters filters) {
+		return new ChatFilters(
+				filters.department(),
+				filters.admissionYear(),
+				filters.academicYear(),
+				filters.documentTypes());
+	}
 }

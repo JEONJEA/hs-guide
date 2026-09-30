@@ -25,7 +25,8 @@ public class ChatController {
 
 	@Operation(
 			summary = "공식 문서 기반 질문",
-			description = "metadata-filtered pgvector 검색 결과만 사용해 답변하고 서버에서 검증한 문서명, 페이지와 공식 URL을 반환합니다.")
+			description = "metadata-filtered pgvector 검색 결과만 사용해 답변하고 서버에서 검증한 문서명, 페이지와 공식 URL을 반환합니다. "
+					+ "NEEDS_CLARIFICATION 응답의 clarification 값을 다음 요청에 그대로 보내면 학생의 답변(예: \"21학번이요\")을 원래 질문에 이어 처리합니다.")
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "답변, 근거 부족 또는 추가 정보 요청"),
 			@ApiResponse(responseCode = "400", description = "요청 검증 실패 또는 질문과 명시 필터 충돌"),
@@ -33,6 +34,6 @@ public class ChatController {
 	})
 	@PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
 	public ChatResponse chat(@Valid @RequestBody ChatRequest request) {
-		return ChatResponse.from(chatService.answer(request.question(), request.toQueryFilters()));
+		return ChatResponse.from(chatService.answer(request.question(), request.toQueryFilters(), request.toFollowUp()));
 	}
 }

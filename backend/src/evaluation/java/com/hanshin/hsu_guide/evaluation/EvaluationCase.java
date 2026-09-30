@@ -16,7 +16,8 @@ public record EvaluationCase(
 		List<String> expectedKeywords,
 		List<String> forbiddenPhrases,
 		List<String> tags,
-		String notes) {
+		String notes,
+		String followUpAnswer) {
 
 	public EvaluationCase {
 		filters = filters == null ? EvaluationFilters.empty() : filters;
@@ -25,6 +26,7 @@ public record EvaluationCase(
 		expectedKeywords = expectedKeywords == null ? List.of() : List.copyOf(expectedKeywords);
 		forbiddenPhrases = forbiddenPhrases == null ? List.of() : List.copyOf(forbiddenPhrases);
 		tags = tags == null ? List.of() : List.copyOf(tags);
+		followUpAnswer = followUpAnswer == null || followUpAnswer.isBlank() ? null : followUpAnswer;
 	}
 
 	public Set<OutcomeStatus> acceptableStatuses() {

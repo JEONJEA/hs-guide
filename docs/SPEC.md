@@ -298,17 +298,49 @@ Content-Type: application/json
 }
 ```
 
-입학년도 등 필수 적용 조건이 없어 하나의 규정을 선택할 수 없을 때는 추측 대신 다음 상태를 반환할 수 있다.
+입학년도 등 필수 적용 조건이 없어 하나의 규정을 선택할 수 없을 때는 추측 대신 다음 상태를 반환한다. 이때 `clarification`에 원래 질문, 빠진 조건과 지금까지 해석한 조건을 담는다. 다른 상태에서는 `clarification`이 `null`이다.
 
 ```json
 {
-  "answer": "졸업요건은 입학년도에 따라 다를 수 있습니다. 입학년도를 함께 알려주세요.",
+  "answer": "정확한 졸업요건을 확인하려면 입학 연도(학번)를 알려주세요.",
   "status": "NEEDS_CLARIFICATION",
-  "sources": []
+  "sources": [],
+  "retrieval": { "topK": 5, "returnedChunkCount": 0 },
+  "clarification": {
+    "originalQuestion": "컴공 졸업요건 알려줘",
+    "missingFields": ["admissionYear"],
+    "resolvedFilters": {
+      "department": "컴퓨터공학부",
+      "admissionYear": null,
+      "academicYear": null,
+      "documentTypes": ["GRADUATION_REQUIREMENTS"]
+    }
+  }
 }
 ```
 
-`NEEDS_CLARIFICATION`을 적용할 질문 유형과 필수 조건은 evaluation 사례로 고정한다.
+`NEEDS_CLARIFICATION`을 적용할 질문 유형과 필수 조건은 evaluation 사례로 고정한다. 현재는 졸업요건 질문에 학과나 입학 연도가 없을 때 적용한다.
+
+#### 추가 질문 후속 처리
+
+서버는 대화 상태를 저장하지 않는다. 클라이언트는 학생의 다음 입력을 `question`에, 직전 응답의 `clarification`을 그대로 `clarification`에 넣어 보낸다.
+
+```json
+{
+  "question": "21학번이요",
+  "clarification": {
+    "originalQuestion": "컴공 졸업요건 알려줘",
+    "missingFields": ["admissionYear"],
+    "resolvedFilters": { "department": "컴퓨터공학부", "documentTypes": ["GRADUATION_REQUIREMENTS"] }
+  }
+}
+```
+
+- 서버는 `originalQuestion`과 `resolvedFilters`로 이전 조건을 다시 해석하고, 새 입력에서 해석한 조건으로 빈 값을 채운다. 새 입력에 있는 값이 이전 값보다 우선하므로 학생이 학과나 학번을 정정할 수 있다.
+- 검색 embedding과 답변 생성에는 `originalQuestion`과 새 입력을 줄바꿈으로 이어 붙인 문장을 쓴다.
+- 조건이 여전히 부족하면 다시 `NEEDS_CLARIFICATION`을 반환하되 `originalQuestion`은 처음 질문을 유지한다.
+- 새 입력에서 학과·입학 연도·학년도가 하나도 해석되지 않으면(예: "아니 그냥 휴학은 몇 학기까지 돼?") 이전 질문을 잇지 않고 새 질문으로 처리한다.
+- `clarification`은 클라이언트가 보낸 값이므로 명시 `filters`와 같은 수준으로 검증한다. `originalQuestion`이 비어 있으면 `400`, `resolvedFilters`와 `originalQuestion`이 서로 충돌하면 `QUERY_FILTER_CONFLICT`(400)다.
 
 ## 7. Retrieval 계약
 
@@ -508,19 +540,21 @@ Context는 다음처럼 경계를 명확히 한다.
 
 MVP 화면은 두 흐름만 제공한다.
 
-1. 문서 등록 및 목록
+1. 문서 등록 및 목록 (별도 화면)
    - PDF 선택
    - 필수 metadata 입력
-   - 등록 결과와 실패 사유 표시
-   - 등록 문서의 상태, 연도, 학과, 유형과 공식 URL 확인
-2. 질문 및 답변
-   - 질문 입력
-   - 선택적인 학과·입학년도 filter 입력
-   - 답변 상태 표시
-   - 문서명, 페이지와 공식 URL 출처 표시
+   - 등록 결과와 실패 사유(`PDF_TEXT_UNREADABLE` 등) 표시
+   - 등록 문서의 상태(`PROCESSING`/`READY`/`FAILED`), 연도, 학과, 유형과 공식 URL 확인
+2. 질문 및 답변 (화면 우측 하단 플로팅 챗봇)
+   - 플로팅 버튼을 누르면 작은 대화창이 열린다. 모바일 폭에서도 쓸 수 있어야 한다.
+   - 질문 입력, 선택적인 학과·입학년도 filter 입력
+   - 답변 상태별 표시: `ANSWERED`는 답변과 출처, `INSUFFICIENT_EVIDENCE`는 확인할 수 없다는 안내, `NEEDS_CLARIFICATION`은 추가 질문과 `missingFields`에 맞는 입력 안내
+   - `NEEDS_CLARIFICATION` 다음 입력에는 직전 응답의 `clarification`을 그대로 함께 보낸다(6.3). 학생이 새 질문을 시작하면 보내지 않는다.
+   - 출처는 문서명과 페이지로 표시하고, 누르면 공식 원본을 새 창에서 연다.
+   - 로딩, 네트워크 오류, `400`/`503` 오류를 구분해 표시한다.
    - 개발 모드에서 검색된 chunk와 score를 펼쳐 볼 수 있는 진단 영역
 
-화려한 채팅 UI, 대화 기억, 사용자 계정과 관리자 화면은 만들지 않는다.
+대화 내역은 브라우저 화면에만 표시하며 서버는 대화를 저장하거나 기억하지 않는다. 이전 대화 내용을 다음 질문의 근거로 쓰지 않으며, 추가 질문 후속 처리만 `clarification` 값으로 이어 간다. 사용자 계정, 권한 체계와 실시간 통신(WebSocket)은 만들지 않는다.
 
 ## 14. 완료 조건
 

@@ -1,0 +1,45 @@
+package com.hanshin.hsu_guide.chat.api;
+
+import com.hanshin.hsu_guide.chat.application.ClarificationState;
+import com.hanshin.hsu_guide.chat.application.FollowUp;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
+import java.util.List;
+
+/**
+ * Clarification state. The server returns it with {@code NEEDS_CLARIFICATION}; the client sends the
+ * same object back, unchanged, with the student's answer as the next {@code question}.
+ */
+@Schema(description = "추가 질문 상태. NEEDS_CLARIFICATION 응답의 값을 다음 요청에 그대로 보낸다.")
+public record ChatClarification(
+		@NotBlank
+		@Size(max = 2000)
+		@Schema(example = "컴퓨터공학부 졸업요건 알려줘")
+		String originalQuestion,
+
+		@Schema(description = "아직 알 수 없는 조건의 filters 필드명", example = "[\"admissionYear\"]")
+		List<String> missingFields,
+
+		@Valid
+		ChatFilters resolvedFilters) {
+
+	public ChatClarification {
+		missingFields = missingFields == null ? List.of() : List.copyOf(missingFields);
+	}
+
+	public static ChatClarification from(ClarificationState state) {
+		return state == null ? null : new ChatClarification(
+				state.originalQuestion(),
+				state.missingFields(),
+				ChatFilters.from(state.resolvedFilters()));
+	}
+
+	public FollowUp toFollowUp() {
+		return new FollowUp(
+				originalQuestion,
+				resolvedFilters == null ? null : resolvedFilters.toQueryFilters());
+	}
+}

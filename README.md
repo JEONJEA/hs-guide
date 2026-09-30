@@ -114,11 +114,24 @@ DB만 중지할 때는 `docker compose down`을 사용합니다. 저장 데이�
 - `INSUFFICIENT_EVIDENCE`: 검색 결과가 없거나 답변·인용을 검증할 수 없음
 - `NEEDS_CLARIFICATION`: 졸업요건처럼 적용 대상을 결정할 학과 또는 입학 연도가 부족함
 
+`NEEDS_CLARIFICATION` 응답에는 `clarification`(원래 질문, 빠진 조건, 해석한 조건)이 들어 있습니다. 학생의 다음 입력과 함께 이 값을 그대로 보내면 서버가 원래 질문에 이어 처리합니다. 서버는 대화를 저장하지 않습니다.
+
+```json
+{
+  "question": "21학번이요",
+  "clarification": {
+    "originalQuestion": "컴공 졸업요건 알려줘",
+    "missingFields": ["admissionYear"],
+    "resolvedFilters": { "department": "컴퓨터공학부", "documentTypes": ["GRADUATION_REQUIREMENTS"] }
+  }
+}
+```
+
 `sources`에는 실제 검색된 chunk에서 조립한 문서명, `pageStart`, `pageEnd`와 `sourceUrl`만 반환됩니다. 같은 문서·페이지 범위는 중복 제거됩니다. 검색된 문서 본문은 신뢰하지 않는 데이터로 user message에 격리하며, system message 변경 지시는 따르지 않도록 구성합니다.
 
 ## RAG 평가
 
-사람이 정답 페이지를 확인한 40개 질문으로 조건 해석, 검색, 답변 품질을 측정합니다. 로컬 DB에 문서가 등록되어 있어야 하며, `OPENAI_API_KEY`는 셸 환경변수나 루트 `.env`에서 읽습니다.
+사람이 정답 페이지를 확인한 43개 질문으로 조건 해석, 검색, 답변 품질을 측정합니다. 로컬 DB에 문서가 등록되어 있어야 하며, `OPENAI_API_KEY`는 셸 환경변수나 루트 `.env`에서 읽습니다.
 
 ```powershell
 Set-Location backend

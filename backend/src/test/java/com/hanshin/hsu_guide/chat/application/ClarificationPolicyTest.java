@@ -17,8 +17,23 @@ class ClarificationPolicyTest {
 		QueryCriteria criteria = new QueryCriteria(
 				null, null, null, List.of(DocumentType.GRADUATION_REQUIREMENTS), null);
 
-		assertThat(policy.clarificationFor(criteria))
-				.contains("정확한 졸업요건을 확인하려면 학과와 입학 연도(학번)를 알려주세요.");
+		assertThat(policy.clarificationFor(criteria)).hasValueSatisfying(clarification -> {
+			assertThat(clarification.message()).isEqualTo("정확한 졸업요건을 확인하려면 학과와 입학 연도(학번)를 알려주세요.");
+			assertThat(clarification.missingFields()).containsExactly("department", "admissionYear");
+		});
+	}
+
+	@Test
+	void namesOnlyTheMissingField() {
+		QueryCriteria missingYear = new QueryCriteria(
+				"컴퓨터공학부", null, null, List.of(DocumentType.GRADUATION_REQUIREMENTS), null);
+		QueryCriteria missingDepartment = new QueryCriteria(
+				null, 2021, null, List.of(DocumentType.GRADUATION_REQUIREMENTS), null);
+
+		assertThat(policy.clarificationFor(missingYear)).map(Clarification::missingFields)
+				.contains(List.of("admissionYear"));
+		assertThat(policy.clarificationFor(missingDepartment)).map(Clarification::missingFields)
+				.contains(List.of("department"));
 	}
 
 	@Test
