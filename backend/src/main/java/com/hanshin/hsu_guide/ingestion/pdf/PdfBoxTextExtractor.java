@@ -2,8 +2,10 @@ package com.hanshin.hsu_guide.ingestion.pdf;
 
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -33,7 +35,7 @@ public class PdfBoxTextExtractor implements PdfTextExtractor {
 						PdfExtractionFailure.CORRUPTED,
 						"PDF에 페이지가 없습니다.");
 			}
-			PDFTextStripper stripper = new PDFTextStripper();
+			PDFTextStripper stripper = new PageBoundedTextStripper();
 			List<ExtractedPage> pages = new ArrayList<>(document.getNumberOfPages());
 			for (int pageNumber = 1; pageNumber <= document.getNumberOfPages(); pageNumber++) {
 				stripper.setStartPage(pageNumber);
@@ -77,5 +79,27 @@ public class PdfBoxTextExtractor implements PdfTextExtractor {
 				.map(String::stripTrailing)
 				.collect(Collectors.joining("\n"))
 				.strip();
+	}
+
+	/**
+	 * Drops glyphs whose center lies outside the page's crop box. Spread-based layouts (for example
+	 * the 2026 guidebook) draw the facing page's text off-page, and PDFTextStripper would otherwise
+	 * attribute that text to the wrong page number.
+	 */
+	private static final class PageBoundedTextStripper extends PDFTextStripper {
+
+		@Override
+		protected void processTextPosition(TextPosition text) {
+			PDRectangle cropBox = getCurrentPage().getCropBox();
+			boolean rotated = getCurrentPage().getRotation() % 180 != 0;
+			float pageWidth = rotated ? cropBox.getHeight() : cropBox.getWidth();
+			float pageHeight = rotated ? cropBox.getWidth() : cropBox.getHeight();
+			float centerX = text.getX() + text.getWidth() / 2;
+			float centerY = text.getY() - text.getHeight() / 2;
+			if (centerX < 0 || centerX > pageWidth || centerY < 0 || centerY > pageHeight) {
+				return;
+			}
+			super.processTextPosition(text);
+		}
 	}
 }

@@ -47,6 +47,24 @@ class PdfBoxTextExtractorTest {
 	}
 
 	@Test
+	void ignores_text_drawn_outside_the_page_crop_box() throws IOException {
+		try (PDDocument document = new PDDocument()) {
+			PDPage page = new PDPage();
+			document.addPage(page);
+			try (PDPageContentStream stream = new PDPageContentStream(document, page)) {
+				showText(stream, -300, 700, "facing page left");
+				showText(stream, 72, 700, "visible page");
+				showText(stream, 700, 650, "facing page right");
+				showText(stream, 72, 900, "above page");
+			}
+
+			List<ExtractedPage> pages = extractor.extract(save(document));
+
+			assertThat(pages).singleElement().extracting(ExtractedPage::text).isEqualTo("visible page");
+		}
+	}
+
+	@Test
 	void rejects_encrypted_pdf() throws IOException {
 		byte[] pdf = createEncryptedPdf();
 
@@ -144,6 +162,14 @@ class PdfBoxTextExtractorTest {
 			stream.showText(text);
 			stream.endText();
 		}
+	}
+
+	private void showText(PDPageContentStream stream, float x, float y, String text) throws IOException {
+		stream.beginText();
+		stream.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+		stream.newLineAtOffset(x, y);
+		stream.showText(text);
+		stream.endText();
 	}
 
 	private byte[] save(PDDocument document) throws IOException {

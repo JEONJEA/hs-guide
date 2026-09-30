@@ -212,6 +212,23 @@ class HeadingParagraphChunkerTest {
 		assertThat(chunks).anySatisfy(chunk -> assertThat(chunk.content()).contains(body));
 	}
 
+	@Test
+	void narrows_admission_years_per_appendix_table_page() {
+		ChunkMetadata documentMetadata = metadata().withAdmissionYears(2019, 2022);
+		DocumentChunker chunker = chunker(500, 50);
+
+		List<DocumentChunkDraft> chunks = chunker.chunk(List.of(
+				new ExtractedPage(1, "(별표1-19) 학부•전공별 최소 전공 이수학점 현황(2019학번부터 적용)\n컴퓨터공학부 72 36 130"),
+				new ExtractedPage(2, "(별표1-21) 학부⦁전공별 최소 전공 이수학점현황(2021학번부터 적용)\n컴퓨터공학부 72 36 130")),
+				documentMetadata);
+
+		assertThat(chunks).hasSize(2);
+		assertThat(chunks).extracting(DocumentChunkDraft::pageStart).containsExactly(1, 2);
+		assertThat(chunks.get(0).metadata()).isEqualTo(documentMetadata.withAdmissionYears(2019, 2020));
+		assertThat(chunks.get(1).metadata()).isEqualTo(documentMetadata.withAdmissionYears(2021, 2022));
+		assertThat(chunks.get(1).content()).startsWith("(별표1-21)");
+	}
+
 	private DocumentChunker chunker(int maxTokens, int overlapTokens) {
 		return new HeadingParagraphChunker(
 				new StructuralTextParser(new HeadingDetector()),

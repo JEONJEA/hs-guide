@@ -79,6 +79,29 @@ class QueryFilterResolverTest {
 	}
 
 	@Test
+	void doesNotTurnTopicKeywordsOtherThanGraduationIntoDocumentTypeFilters() {
+		for (String question : List.of(
+				"리스타트장학금은 누가 받을 수 있어?",
+				"복수전공은 언제부터 신청할 수 있어?",
+				"다전공 의무화가 뭐야?",
+				"휴학 관련 규정 알려줘",
+				"학칙에 따른 교육과정 이수 기준은?")) {
+			assertThat(resolver.resolve(question, QueryFilters.empty()).documentTypes())
+					.as(question)
+					.isEmpty();
+		}
+	}
+
+	@Test
+	void keepsExplicitDocumentTypeFilterWithoutQuestionKeyword() {
+		QueryFilters filters = new QueryFilters(null, null, null, List.of(DocumentType.SCHOLARSHIP_GUIDE), null);
+
+		QueryCriteria criteria = resolver.resolve("리스타트장학금은 누가 받을 수 있어?", filters);
+
+		assertThat(criteria.documentTypes()).containsExactly(DocumentType.SCHOLARSHIP_GUIDE);
+	}
+
+	@Test
 	void prefersLongestDepartmentNameAtTheSameQuestionPosition() {
 		QueryCriteria criteria = resolver.resolve("2023년 입학한 국제경제학 학생", QueryFilters.empty());
 

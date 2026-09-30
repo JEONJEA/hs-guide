@@ -16,12 +16,12 @@ public final class QueryFilterResolver {
 			"(?<!\\d)((?:19|20|21)\\d{2})\\s*(?:학번|(?:년(?:도)?\\s*)?입학(?:년도|연도|년)?)");
 	private static final Pattern ACADEMIC_YEAR = Pattern.compile(
 			"(?<!\\d)((?:19|20|21)\\d{2})\\s*학년도");
+	// Question keywords become a hard document-type filter only for graduation requirements, whose
+	// admission-year tables must not be mixed with other documents. Other topics ("장학금", "복수전공",
+	// "규정", ...) are answered by several document types, so filtering on them hid valid answers in the
+	// evaluation baseline (docs/evaluation/README.md). Explicit filters.documentTypes still filter.
 	private static final List<DocumentTypeKeyword> DOCUMENT_TYPE_KEYWORDS = List.of(
-			new DocumentTypeKeyword(DocumentType.GRADUATION_REQUIREMENTS, List.of("졸업요건", "졸업학점", "졸업 요건")),
-			new DocumentTypeKeyword(DocumentType.SCHOLARSHIP_GUIDE, List.of("장학금", "장학제도", "장학 제도")),
-			new DocumentTypeKeyword(DocumentType.MAJOR_GUIDE, List.of("전공소개", "다전공", "복수전공")),
-			new DocumentTypeKeyword(DocumentType.CURRICULUM, List.of("교육과정")),
-			new DocumentTypeKeyword(DocumentType.REGULATION, List.of("학칙", "규정")));
+			new DocumentTypeKeyword(DocumentType.GRADUATION_REQUIREMENTS, List.of("졸업요건", "졸업학점", "졸업 요건")));
 
 	private final DepartmentDictionary departmentDictionary;
 

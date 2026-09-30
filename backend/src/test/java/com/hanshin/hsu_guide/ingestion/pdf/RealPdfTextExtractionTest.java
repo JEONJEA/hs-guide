@@ -59,6 +59,17 @@ class RealPdfTextExtractionTest {
 		assertThat(pages.get(2).text()).contains("2025");
 	}
 
+	@Test
+	void does_not_copy_facing_page_text_in_spread_guidebook() throws IOException {
+		List<ExtractedPage> pages = extract("2026 신편입생 대학생활 가이드북 - 내지(최종) 게시.pdf");
+		String leaveApplicationPeriod = "① 신청 기간 : 1월, 3월, 7월, 9월 초";
+
+		assertThat(singleLine(pages.get(39).text())).contains(leaveApplicationPeriod);
+		assertThat(singleLine(pages.get(40).text()))
+				.contains("군입대 휴학은 전역일로부터 1년 이내에 복학하는 것이 원칙입니다")
+				.doesNotContain(leaveApplicationPeriod);
+	}
+
 	private List<ExtractedPage> extract(String fileName) throws IOException {
 		return extractor.extract(Files.readAllBytes(DOCUMENTS.resolve(fileName)));
 	}

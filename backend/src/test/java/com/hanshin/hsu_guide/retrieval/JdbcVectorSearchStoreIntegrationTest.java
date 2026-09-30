@@ -116,6 +116,29 @@ class JdbcVectorSearchStoreIntegrationTest extends PostgresIntegrationTestSuppor
 	}
 
 	@Test
+	void appliesChunkLevelAdmissionYearsInsideOneDocument() {
+		long document = insertDocument(
+				"학번별 표", null, 2019, 2022, null,
+				null, null, "GRADUATION_REQUIREMENTS", "READY");
+		insertChunk(document, 0, "2019 표", 1, 1, vector(1.0, 0.0),
+				"{\"admissionYearFrom\": 2019, \"admissionYearTo\": 2020}");
+		insertChunk(document, 1, "2021 표", 3, 3, vector(0.9, 0.1),
+				"{\"admissionYearFrom\": 2021, \"admissionYearTo\": 2021}");
+		insertChunk(document, 2, "학번 구분 없는 안내", 5, 5, vector(0.8, 0.2), "{}");
+
+		List<RetrievedChunk> year2021 = searchStore.search(
+				criteria(null, 2021, null, List.of(), null), queryVector(1.0, 0.0), 5, 0.0);
+		List<RetrievedChunk> year2020 = searchStore.search(
+				criteria(null, 2020, null, List.of(), null), queryVector(1.0, 0.0), 5, 0.0);
+		List<RetrievedChunk> anyYear = searchStore.search(
+				criteria(null, null, null, List.of(), null), queryVector(1.0, 0.0), 5, 0.0);
+
+		assertThat(year2021).extracting(RetrievedChunk::pageStart).containsExactly(3, 5);
+		assertThat(year2020).extracting(RetrievedChunk::pageStart).containsExactly(1, 5);
+		assertThat(anyYear).extracting(RetrievedChunk::pageStart).containsExactly(1, 3, 5);
+	}
+
+	@Test
 	void ordersByCosineDistanceAppliesThresholdAndTopK() {
 		long document = insertDocument("벡터 문서", null, null, null, null, null, null, "GUIDE", "READY");
 		insertChunk(document, 0, "가장 가까움", 1, 1, vector(1.0, 0.0));
@@ -153,6 +176,7 @@ class JdbcVectorSearchStoreIntegrationTest extends PostgresIntegrationTestSuppor
 			assertThat(result.content()).isEqualTo("""
 					[표 숫자 열 구조]
 					단일전공 계열공통학점 | 단일전공 전공학점 | 단일전공 합계 | 다전공 제1전공 계열공통학점 | 다전공 제1전공 전공학점 | 다전공 제2전공 전공학점 | 졸업학점
+					※ 단일전공 계열공통학점은 같은 계열의 여러 전공이 한 칸을 공유한다. 숫자가 6개인 행은 첫 칸(계열공통학점)이 생략된 것이므로 첫 숫자가 단일전공 전공학점이고 둘째 숫자가 단일전공 합계이다.
 
 					AI·SW학 36 24 60 15 24 36 130""");
 			assertThat(result.content()).doesNotContain(brokenHeader);
@@ -253,12 +277,23 @@ class JdbcVectorSearchStoreIntegrationTest extends PostgresIntegrationTestSuppor
 	}
 
 	private void insertChunk(long documentId, int index, String content, int pageStart, int pageEnd, String vector) {
+		insertChunk(documentId, index, content, pageStart, pageEnd, vector, "{}");
+	}
+
+	private void insertChunk(
+			long documentId,
+			int index,
+			String content,
+			int pageStart,
+			int pageEnd,
+			String vector,
+			String metadataJson) {
 		jdbcTemplate.update("""
 				INSERT INTO document_chunks (
 				    document_id, chunk_index, content, heading,
 				    page_start, page_end, token_count, metadata, embedding
-				) VALUES (?, ?, ?, '테스트 제목', ?, ?, 10, '{}'::jsonb, ?::vector)
-				""", documentId, index, content, pageStart, pageEnd, vector);
+				) VALUES (?, ?, ?, '테스트 제목', ?, ?, 10, ?::jsonb, ?::vector)
+				""", documentId, index, content, pageStart, pageEnd, metadataJson, vector);
 	}
 
 	private String sha(String value) {

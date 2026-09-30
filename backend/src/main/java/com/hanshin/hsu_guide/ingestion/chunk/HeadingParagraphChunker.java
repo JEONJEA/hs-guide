@@ -56,7 +56,7 @@ public final class HeadingParagraphChunker implements DocumentChunker {
 		if (!current.isEmpty()) {
 			chunks.add(toChunk(current, chunks.size(), metadata));
 		}
-		return List.copyOf(chunks);
+		return List.copyOf(AdmissionYearScope.narrow(chunks, metadata));
 	}
 
 	private void validateInput(List<ExtractedPage> pages, ChunkMetadata metadata) {

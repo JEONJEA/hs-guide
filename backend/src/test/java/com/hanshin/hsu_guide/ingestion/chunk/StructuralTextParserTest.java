@@ -87,6 +87,33 @@ class StructuralTextParserTest {
 	}
 
 	@Test
+	void recognizes_appendix_table_title_as_heading_for_following_rows() {
+		List<TextUnit> units = parser.parse(List.of(new ExtractedPage(3, """
+				(별표1-21) 학부⦁전공별 최소 전공 이수학점현황(2021학번부터 적용)
+				컴퓨터공학부
+				72
+				36
+				130
+				""")));
+
+		assertThat(units).extracting(TextUnit::headingBoundary).containsExactly(true, false);
+		assertThat(units.get(1).heading())
+				.isEqualTo("(별표1-21) 학부⦁전공별 최소 전공 이수학점현황(2021학번부터 적용)");
+		assertThat(new HeadingDetector().isHeading("(별표 1-23) 계열·전공별 최소 전공 이수학점 현황(2023학번부터 적용)"))
+				.isTrue();
+	}
+
+	@Test
+	void treats_only_ganada_sequence_as_korean_list_marker() {
+		HeadingDetector detector = new HeadingDetector();
+
+		assertThat(detector.isHeading("가. 신청 기간")).isTrue();
+		assertThat(detector.isHeading("하) 유의사항")).isTrue();
+		assertThat(detector.isHeading("함.  ※자격증관")).isFalse();
+		assertThat(detector.isHeading("됨. 교양필수")).isFalse();
+	}
+
+	@Test
 	void does_not_promote_long_numbered_prose_or_numeric_table_row() {
 		String numberedProse = "1. 이 문장은 번호로 시작하지만 제목이 아니라 충분히 긴 일반 본문 문장이므로 제목으로 분류하면 안 됩니다.";
 		String numericRow = "2023 72 36 130";

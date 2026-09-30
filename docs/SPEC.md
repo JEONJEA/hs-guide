@@ -111,7 +111,7 @@ MVP는 다음 사용자 흐름을 완성한다.
 | `pageStart` | 정수 | O | 1부터 시작한다. |
 | `pageEnd` | 정수 | O | `pageStart` 이상이다. |
 | `tokenCount` | 정수 | O | 사용한 tokenizer 기준값이다. |
-| `metadata` | JSONB | O | 검색에 필요한 문서 metadata의 정규화된 복사본이다. |
+| `metadata` | JSONB | O | 검색에 필요한 문서 metadata의 정규화된 복사본이다. 적용 입학년도는 chunk 단위로 좁혀질 수 있다(5.3). |
 | `embedding` | vector(N) | O | `N`은 선택한 embedding 모델과 일치해야 한다. |
 
 ### 4.3 데이터 무결성
@@ -135,6 +135,7 @@ MVP는 다음 사용자 흐름을 완성한다.
 ### 5.2 텍스트 추출
 
 - 페이지별로 텍스트를 추출하여 1-based 페이지 번호와 결합한다.
+- 페이지 CropBox 밖에 그려진 글자는 추출하지 않는다. 펼침면으로 만든 PDF는 옆 페이지 글자를 페이지 밖에 함께 담고 있어, 이를 포함하면 같은 내용이 다른 페이지 번호로 저장된다.
 - 반복 머리글·바닥글 제거는 규칙이 검증된 경우에만 적용하며 원문 의미를 제거하지 않는다.
 - 텍스트가 거의 없거나 추출 결과가 비정상인 문서는 `FAILED`로 처리하고 OCR을 자동 실행하지 않는다.
 - 표 추출 품질은 샘플 문서에서 사람이 검토하며 숫자와 열 관계가 훼손된 문서는 평가 데이터에 넣기 전에 보정 전략을 결정한다.
@@ -143,6 +144,8 @@ MVP는 다음 사용자 흐름을 완성한다.
 
 - 제목, 조항, 문단 경계를 우선하고 최대 토큰 수를 넘을 때만 더 작은 단위로 분리한다.
 - 제목이나 조항명이 본문과 분리되지 않도록 chunk에 포함하거나 `heading`으로 함께 제공한다.
+- 제목으로 인식하는 형식은 조항(`제N조` 등), 번호 목록(`1.`, `가.` 등 가나다 순서 기호만), 별표 제목(`(별표 N-N) …`)이다.
+- heading에 `N학번부터 적용`이 있으면 그 chunk의 적용 입학년도를 `N`부터 같은 문서의 다음 표 시작 학번 직전까지로 좁힌다. 마지막 표는 문서의 종료 학번까지다. chunk 범위는 문서 범위를 좁히기만 하고 넓히지 않는다.
 - 인접 문맥이 필요한 경우 설정 가능한 overlap을 적용한다.
 - chunk가 여러 페이지를 포함하면 `pageStart`와 `pageEnd`를 모두 기록한다.
 - chunk 크기, overlap, 알고리즘 버전을 애플리케이션 설정과 평가 결과에 기록한다.
@@ -308,15 +311,17 @@ Content-Type: application/json
 ### 7.1 검색 입력 우선순위
 
 1. API 요청의 명시적 `filters`
-2. 질문에 명시된 학과, 학번·입학년도, 학년도와 문서 유형
+2. 질문에 명시된 학과, 학번·입학년도, 학년도. 질문 속 문서 유형 키워드는 졸업요건(`졸업요건`, `졸업학점`)만 필터로 쓴다.
 3. 전교 공통 문서처럼 조건 없이 적용 가능한 문서
+
+장학금, 복수전공, 규정처럼 여러 유형의 문서에 답이 있는 주제어를 문서 유형 필터로 바꾸면 정답 문서가 검색 대상에서 빠진다. 평가 기준선에서 이 때문에 답할 수 있는 질문 3개가 거부됐다. 명시적 `filters.documentTypes`는 계속 필터로 적용한다.
 
 서로 충돌하는 조건은 임의로 하나를 선택하지 않고 `400` 또는 `NEEDS_CLARIFICATION`으로 처리한다.
 
 ### 7.2 metadata filtering
 
 - `department`: 요청 학과 문서와 전교 공통 문서를 검색 대상으로 한다.
-- `admissionYear`: `admissionYearFrom <= 값`이고 `admissionYearTo`가 없거나 `값 <= admissionYearTo`인 문서를 대상으로 한다.
+- `admissionYear`: `admissionYearFrom <= 값`이고 `admissionYearTo`가 없거나 `값 <= admissionYearTo`인 문서를 대상으로 한다. chunk metadata에 좁혀진 범위가 있으면 chunk에도 같은 조건을 적용한다.
 - 기준일이 있는 경우 `effectiveFrom <= 기준일`이고 `effectiveTo`가 없거나 `기준일 <= effectiveTo`인 문서를 대상으로 한다.
 - `academicYear`는 학년도 자체를 묻는 경우 사용하지만 입학년도 조건을 대체하지 않는다.
 - metadata가 없는 문서를 최신이라는 이유만으로 우선하지 않는다.
@@ -388,16 +393,20 @@ Context는 다음처럼 경계를 명확히 한다.
 각 사례는 최소한 다음 필드를 가진다.
 
 ```yaml
-- id: leave-max-semesters-001
-  question: "휴학은 최대 몇 학기 가능한가?"
+- id: leave-max-general-semesters
+  category: SIMPLE_FACT
+  question: "일반휴학은 최대 몇 학기까지 할 수 있나요?"
   filters: {}
+  expectedCriteria: {}
+  expectedStatus: ANSWERED
   expectedSources:
-    - document: "2026학년도 학사편람.pdf"
-      pages: [53]
+    - { document: "휴학 안내", pages: [1, 3], group: leave-limit }
+    - { document: "2026 한신대학교 신·편입생 대학생활 가이드북", pages: [40], group: leave-limit }
   expectedKeywords: ["6학기"]
-  shouldRefuse: false
   notes: "단순 사실 검색"
 ```
+
+`expectedStatus`는 `ANSWERED`, `INSUFFICIENT_EVIDENCE`, `NEEDS_CLARIFICATION`, `FILTER_CONFLICT` 중 하나이며 기존의 거부 여부 필드를 대신한다. 같은 `group`의 출처는 같은 근거의 대체 위치다. 전체 필드와 지표 정의는 [evaluation/README.md](./evaluation/README.md)를 따른다.
 
 데이터셋에는 다음 유형을 고르게 포함한다.
 

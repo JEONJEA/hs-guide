@@ -86,18 +86,6 @@
   effectiveTo: null
   sourceUrl: "https://www.hs.ac.kr/sites/kor/files/graduateCredit%28%EC%A1%B8%EC%97%85%ED%95%99%EC%A0%902023~2025%ED%95%99%EB%B2%88%29.pdf"
 
-- title: 2025 전공소개 책자 - 다전공 길잡이
-  originalFileName: 2025 한신대학교 다전공길잡이(전공소개 책자) - 최종.pdf
-  documentType: MAJOR_GUIDE
-  category: 전공
-  department: null
-  academicYear: 2025
-  admissionYearFrom: null
-  admissionYearTo: null
-  effectiveFrom: null
-  effectiveTo: null
-  sourceUrl: https://www.hs.ac.kr/bbs/hsguide/3082/148403/artclView.do
-
 - title: 2026 한신대학교 신·편입생 대학생활 가이드북
   originalFileName: 2026 신편입생 대학생활 가이드북 - 내지(최종) 게시.pdf
   documentType: STUDENT_LIFE_GUIDE

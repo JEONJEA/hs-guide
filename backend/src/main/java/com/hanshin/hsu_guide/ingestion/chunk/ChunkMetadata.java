@@ -15,4 +15,18 @@ public record ChunkMetadata(
 		LocalDate effectiveTo,
 		String revision,
 		String sourceUrl) {
+
+	public ChunkMetadata withAdmissionYears(Integer from, Integer to) {
+		return new ChunkMetadata(
+				documentType,
+				category,
+				department,
+				academicYear,
+				from,
+				to,
+				effectiveFrom,
+				effectiveTo,
+				revision,
+				sourceUrl);
+	}
 }

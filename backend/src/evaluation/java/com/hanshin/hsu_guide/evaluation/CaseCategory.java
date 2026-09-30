@@ -1,0 +1,13 @@
+package com.hanshin.hsu_guide.evaluation;
+
+public enum CaseCategory {
+	SIMPLE_FACT,
+	MULTI_DOCUMENT,
+	FILTER,
+	VERSION_CONFLICT,
+	CLARIFICATION,
+	NO_ANSWER,
+	EXACT_TERM,
+	ABBREVIATION,
+	PROMPT_INJECTION
+}

@@ -17,6 +17,22 @@ repositories {
 	mavenCentral()
 }
 
+sourceSets {
+	evaluation {
+		compileClasspath += sourceSets.main.output
+		runtimeClasspath += sourceSets.main.output
+	}
+	test {
+		compileClasspath += sourceSets.evaluation.output
+		runtimeClasspath += sourceSets.evaluation.output
+	}
+}
+
+configurations {
+	evaluationImplementation.extendsFrom implementation
+	evaluationRuntimeOnly.extendsFrom runtimeOnly
+}
+
 dependencies {
 	implementation platform('org.springframework.ai:spring-ai-bom:2.0.1')
 	implementation 'org.springframework.ai:spring-ai-starter-model-openai'
@@ -38,4 +54,31 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+}
+
+// Runs the fixed RAG evaluation dataset against the local database and OpenAI.
+// Usage: ./gradlew ragEvaluation [-Pmode=retrieval|full] [-Pdataset=<path>] [-Poutput=<dir>]
+tasks.register('ragEvaluation', JavaExec) {
+	group = 'verification'
+	description = 'Runs the RAG evaluation dataset and writes JSON/Markdown reports to docs/evaluation/results.'
+	classpath = sourceSets.evaluation.runtimeClasspath
+	mainClass = 'com.hanshin.hsu_guide.evaluation.RagEvaluationApplication'
+	workingDir = projectDir
+	args "--mode=${providers.gradleProperty('mode').getOrElse('retrieval')}"
+	args "--output=${providers.gradleProperty('output').getOrElse('../docs/evaluation/results')}"
+	if (providers.gradleProperty('dataset').isPresent()) {
+		args "--dataset=${providers.gradleProperty('dataset').get()}"
+	}
+	def dotenv = rootProject.file('../.env')
+	doFirst {
+		// Values from the repository-root .env fill in variables the shell has not set.
+		if (dotenv.exists()) {
+			dotenv.readLines('UTF-8').each { line ->
+				def matcher = line =~ /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/
+				if (matcher.matches() && matcher.group(2) && !System.getenv(matcher.group(1))) {
+					environment matcher.group(1), matcher.group(2)
+				}
+			}
+		}
+	}
 }

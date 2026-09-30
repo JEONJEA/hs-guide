@@ -82,7 +82,7 @@ class DocumentApiIntegrationTest extends PostgresIntegrationTestSupport {
 				  AND dc.page_start = 1
 				  AND dc.page_end = 2
 				  AND dc.metadata ->> 'documentType' = 'ACADEMIC_HANDBOOK'
-				  AND dc.metadata ->> 'algorithmVersion' = 'heading-paragraph-v1'
+				  AND dc.metadata ->> 'algorithmVersion' = 'heading-paragraph-v2'
 				  AND vector_dims(dc.embedding) = 1536
 				""", Integer.class)).isPositive();
 

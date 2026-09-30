@@ -15,9 +15,12 @@ public class JdbcVectorSearchStore implements VectorSearchStore {
 			[표 숫자 열 구조]
 			단일전공 전공학점 | 복수전공 전공학점 | 졸업학점""";
 
+	// The first column is a merged cell shared by every major of a track, so only the first row of a
+	// track carries it; the other rows start directly with the major credits.
 	private static final String TRACK_GRADUATION_TABLE_CONTEXT = """
 			[표 숫자 열 구조]
-			단일전공 계열공통학점 | 단일전공 전공학점 | 단일전공 합계 | 다전공 제1전공 계열공통학점 | 다전공 제1전공 전공학점 | 다전공 제2전공 전공학점 | 졸업학점""";
+			단일전공 계열공통학점 | 단일전공 전공학점 | 단일전공 합계 | 다전공 제1전공 계열공통학점 | 다전공 제1전공 전공학점 | 다전공 제2전공 전공학점 | 졸업학점
+			※ 단일전공 계열공통학점은 같은 계열의 여러 전공이 한 칸을 공유한다. 숫자가 6개인 행은 첫 칸(계열공통학점)이 생략된 것이므로 첫 숫자가 단일전공 전공학점이고 둘째 숫자가 단일전공 합계이다.""";
 
 	private static final String SELECT_PREFIX = """
 			WITH scored_chunks AS (
@@ -78,6 +81,11 @@ public class JdbcVectorSearchStore implements VectorSearchStore {
 		if (criteria.admissionYear() != null) {
 			sql.append(" AND (d.admission_year_from IS NULL OR d.admission_year_from <= :admissionYear)\n");
 			sql.append(" AND (d.admission_year_to IS NULL OR d.admission_year_to >= :admissionYear)\n");
+			// A chunk may narrow its document's range, e.g. one admission-year table per page.
+			sql.append(" AND (dc.metadata ->> 'admissionYearFrom' IS NULL"
+					+ " OR (dc.metadata ->> 'admissionYearFrom')::int <= :admissionYear)\n");
+			sql.append(" AND (dc.metadata ->> 'admissionYearTo' IS NULL"
+					+ " OR (dc.metadata ->> 'admissionYearTo')::int >= :admissionYear)\n");
 			parameters.addValue("admissionYear", criteria.admissionYear());
 		}
 		if (criteria.academicYear() != null) {

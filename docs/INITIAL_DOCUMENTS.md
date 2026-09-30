@@ -1,7 +1,8 @@
 # 초기 등록 문서 목록
 
 - 검증일: 2026-09-30
-- 대상: `docs/` 아래 PDF 9개
+- 대상: `docs/` 아래 PDF 8개
+- 제외: `2025 한신대학교 다전공길잡이(전공소개 책자) - 최종.pdf`. 글꼴에 유니코드 매핑이 없어 추출 텍스트가 깨지므로 저장소와 manifest에서 뺐다([평가 결과](./evaluation/README.md#남은-문제)). 텍스트 레이어가 정상인 원본을 구하면 다시 등록한다.
 - 기계 판독용 manifest: [`document-metadata.yaml`](./document-metadata.yaml)
 
 ## 정리 원칙
@@ -23,7 +24,6 @@
 | `장학제도.pdf` | 교내·교외장학 및 신청 제한 | 전교 공통 | 구분 없음 | 미상 | [장학제도](https://www.hs.ac.kr/kor/4946/subview.do) |
 | `graduateCredit(졸업학점2019~2022학번).pdf` | 학부·전공별 최소 전공 이수학점 | 복수 학부·전공 | 2019~2022 | 해당 없음 | [공식 PDF](https://portal.hs.ac.kr/sites/kor/files/graduateCredit%28%EC%A1%B8%EC%97%85%ED%95%99%EC%A0%902019~2022%ED%95%99%EB%B2%88%29.pdf) |
 | `graduateCredit(졸업학점2023~2025학번).pdf` | 계열·전공별 최소 전공 이수학점 | 복수 계열·전공 | 2023~2025 | 해당 없음 | [공식 PDF](https://www.hs.ac.kr/sites/kor/files/graduateCredit%28%EC%A1%B8%EC%97%85%ED%95%99%EC%A0%902023~2025%ED%95%99%EB%B2%88%29.pdf) |
-| `2025 한신대학교 다전공길잡이(전공소개 책자) - 최종.pdf` | 전공 소개 및 다전공 안내 | 복수 학부·전공 | 특정할 수 없음 | 2025 | [공식 게시글](https://www.hs.ac.kr/bbs/hsguide/3082/148403/artclView.do) |
 | `2026 신편입생 대학생활 가이드북 - 내지(최종) 게시.pdf` | 2026 신·편입생 대학생활 안내 | 전교 공통 | 2026 신·편입생 | 2026 | [공식 게시글](https://www.hs.ac.kr/bbs/kor/24/153131/artclView.do) |
 
 ## 임시 documentType 값
@@ -55,4 +55,4 @@ pageEnd: 1
 
 같은 방식으로 2020~2022 페이지의 컴퓨터공학부 또는 후속 학제의 해당 전공 chunk를 각 페이지의 실제 표기와 학번에 맞춰 생성한다.
 
-`effectiveFrom`과 `effectiveTo`는 9개 문서 모두 공식 원문에서 확정할 수 없었다. PDF 생성일이나 게시일은 시행일이 아니므로 대신 입력하지 않았다.
+`effectiveFrom`과 `effectiveTo`는 등록 문서 모두 공식 원문에서 확정할 수 없었다. PDF 생성일이나 게시일은 시행일이 아니므로 대신 입력하지 않았다.

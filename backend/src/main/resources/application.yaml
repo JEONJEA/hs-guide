@@ -42,7 +42,7 @@ hsu:
   chunking:
     max-tokens: ${HSU_CHUNKING_MAX_TOKENS:500}
     overlap-tokens: ${HSU_CHUNKING_OVERLAP_TOKENS:50}
-    algorithm-version: ${HSU_CHUNKING_ALGORITHM_VERSION:heading-paragraph-v1}
+    algorithm-version: ${HSU_CHUNKING_ALGORITHM_VERSION:heading-paragraph-v2}
   retrieval:
     top-k: ${HSU_RETRIEVAL_TOP_K:5}
     min-score: ${HSU_RETRIEVAL_MIN_SCORE:0.0}

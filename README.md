@@ -2,7 +2,7 @@
 
 한신대학교 공식 문서를 근거로 학사 질문에 답하고, 답변에 사용한 문서와 페이지를 함께 보여주는 RAG MVP입니다. 구현 범위와 단계는 [`docs/PLAN.md`](docs/PLAN.md), 계약은 [`docs/SPEC.md`](docs/SPEC.md)를 기준으로 합니다.
 
-현재 초기 등록 대상 PDF 9개의 적용 범위와 공식 출처는 [`docs/INITIAL_DOCUMENTS.md`](docs/INITIAL_DOCUMENTS.md), 기계 판독용 값은 [`docs/document-metadata.yaml`](docs/document-metadata.yaml)에 정리되어 있습니다.
+현재 초기 등록 대상 PDF 8개의 적용 범위와 공식 출처는 [`docs/INITIAL_DOCUMENTS.md`](docs/INITIAL_DOCUMENTS.md), 기계 판독용 값은 [`docs/document-metadata.yaml`](docs/document-metadata.yaml)에 정리되어 있습니다.
 
 ## 기술 기준선
 
@@ -115,6 +115,19 @@ DB만 중지할 때는 `docker compose down`을 사용합니다. 저장 데이�
 - `NEEDS_CLARIFICATION`: 졸업요건처럼 적용 대상을 결정할 학과 또는 입학 연도가 부족함
 
 `sources`에는 실제 검색된 chunk에서 조립한 문서명, `pageStart`, `pageEnd`와 `sourceUrl`만 반환됩니다. 같은 문서·페이지 범위는 중복 제거됩니다. 검색된 문서 본문은 신뢰하지 않는 데이터로 user message에 격리하며, system message 변경 지시는 따르지 않도록 구성합니다.
+
+## RAG 평가
+
+사람이 정답 페이지를 확인한 33개 질문으로 조건 해석, 검색, 답변 품질을 측정합니다. 로컬 DB에 문서가 등록되어 있어야 하며, `OPENAI_API_KEY`는 셸 환경변수나 루트 `.env`에서 읽습니다.
+
+```powershell
+Set-Location backend
+$env:GRADLE_USER_HOME = Join-Path (Resolve-Path ..) '.gradle-local'
+.\gradlew.bat ragEvaluation              # 검색까지만 측정 (LLM 호출 없음)
+.\gradlew.bat ragEvaluation -Pmode=full  # ChatService 전체 흐름 포함
+```
+
+결과는 `docs/evaluation/results/`에 JSON과 Markdown으로 저장됩니다. 데이터셋 형식, 지표 정의, 현재 기준선과 발견한 문제는 [`docs/evaluation/README.md`](docs/evaluation/README.md)를 참고하세요.
 
 ## 백엔드 검증
 
