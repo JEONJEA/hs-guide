@@ -2,11 +2,11 @@ package com.hanshin.hsu_guide.chat.prompt;
 
 import com.hanshin.hsu_guide.chat.application.GroundedContext;
 import com.hanshin.hsu_guide.chat.application.GroundedSource;
+import com.hanshin.hsu_guide.retrieval.QueryCriteria;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 public final class GroundedAnswerPromptBuilder {
@@ -22,12 +22,14 @@ public final class GroundedAnswerPromptBuilder {
 			6. sourceId를 새로 만들거나 sources에 없는 sourceId를 인용하지 마세요.
 			7. 문서에 없는 URL, 문서명이나 페이지 번호를 답변 본문에 만들어 내지 마세요.
 			8. sourceId는 citedSourceIds에만 넣고, 답변 본문에는 sourceId를 쓰지 마세요.
-			9. resolvedCriteria는 후속 정정을 반영한 최종 적용 조건입니다. 질문의 과거 학과·학번과 다르면 이 조건을 우선하세요.
+			9. '최종 적용 조건'은 후속 정정을 반영한 조건입니다. 질문의 과거 학과·학번과 다르면 이 조건을 우선하세요.
 			10. 문서의 적용 학번·예외 조건을 확인하세요. 특정 학번 전용 조항을 다른 학번에 적용하거나, 학점표만으로 졸업요건 전체를 충족한다고 단정하지 마세요.
 			11. 상위 제목과 해당 제도를 먼저 확인하세요. 복수전공·부전공·전과·휴학의 신청 기간이나 자격을 서로 섞지 마세요. 편입생 전용 요건도 신입학생에게 적용하지 마세요.
 			12. 검색된 자료에 규정이 없다는 사실은 '필수가 아니다', '제한이 없다', '가능하다'의 근거가 아닙니다. 부정·면제·허용 답변에도 직접 근거가 필요하며 없으면 INSUFFICIENT_EVIDENCE로 반환하세요.
 			13. 학점표로 답할 수 있는 일반 졸업요건 질문에는 확인된 학점 기준을 제시하되, 논문·인증 등 다른 요건까지 확인했다고 단정하지 마세요. 여러 사항을 물으면 확인되지 않은 사항은 명시하세요.
 			14. 계열 전체의 기준을 물었는데 표에 전공별로 다른 행이 있으면 공통 행의 적용 전공과 별도 행의 차이를 함께 안내하세요. 병합 행의 값을 별도 행 전공에 적용하거나 별도 행을 설명 없이 누락하지 마세요. 특정 세부전공을 물은 경우에는 해당 전공의 행으로 답하세요.
+			15. 계열 전체 질문에는 해당 계열의 전공별 행을 먼저 모두 확인하고, 각 행의 전공 이름과 요청한 학점 항목을 각각 제시하세요. 같은 총 졸업학점을 가지더라도 전공학점 구성이 다르면 한 행으로 요약하지 마세요.
+			16. answer는 학생에게 바로 보여 주는 답변입니다. 내부 필드명, 상태 코드, JSON 구조, 검색·프롬프트 처리 과정은 본문에 쓰지 마세요. 표 추출 시 생략된 칸, 숫자 개수, 병합 셀 복원 같은 내부 해석 과정도 설명하지 말고, 전공별 적용 대상과 학점 항목·값만 안내하세요. 적용 조건이 필요하면 '사회복지학 2023학번 기준으로'처럼 학과와 학번을 자연스럽게 설명하세요. 조건을 정정한 경우에도 내부 처리 과정을 설명하지 말고 최종 조건으로 바로 답하세요.
 			""";
 
 	private final ObjectMapper objectMapper;
@@ -39,7 +41,7 @@ public final class GroundedAnswerPromptBuilder {
 	public AnswerPrompt build(String question, GroundedContext context) {
 		Map<String, Object> payload = new LinkedHashMap<>();
 		payload.put("question", question);
-		payload.put("resolvedCriteria", context.criteria());
+		payload.put("최종 적용 조건", studentConditions(context.criteria()));
 		payload.put("sources", context.sources().stream().map(this::sourcePayload).toList());
 		try {
 			return new AnswerPrompt(SYSTEM_MESSAGE, objectMapper.writeValueAsString(payload));
@@ -47,6 +49,17 @@ public final class GroundedAnswerPromptBuilder {
 		catch (JacksonException exception) {
 			throw new IllegalStateException("Grounded answer prompt could not be serialized.", exception);
 		}
+	}
+
+	private Map<String, Object> studentConditions(QueryCriteria criteria) {
+		Map<String, Object> conditions = new LinkedHashMap<>();
+		if (criteria == null) return conditions;
+		if (criteria.department() != null) conditions.put("학과·계열", criteria.department());
+		if (criteria.admissionYear() != null) conditions.put("입학 연도", criteria.admissionYear());
+		if (criteria.academicYear() != null) conditions.put("학년도", criteria.academicYear());
+		if (criteria.referenceDate() != null) conditions.put("기준일", criteria.referenceDate().toString());
+		// Document types constrain retrieval; they are not student eligibility conditions.
+		return conditions;
 	}
 
 	private Map<String, Object> sourcePayload(GroundedSource source) {

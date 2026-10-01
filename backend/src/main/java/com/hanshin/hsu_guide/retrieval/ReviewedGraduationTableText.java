@@ -18,8 +18,19 @@ final class ReviewedGraduationTableText {
 		if (!content.contains("(2024학번부터 적용)")) return content;
 		Matcher matcher = AI_SW.matcher(content);
 		return matcher.replaceAll(match -> Matcher.quoteReplacement(
-				"AI·SW계열\nAI·SW학 (세부전공 공통 행: 소프트웨어·인공지능·데이터사이언스·XR콘텐츠·지능형IoT·휴먼머신인터랙션): "
+				"AI·SW계열에는 AI·SW학과 AI시스템반도체학의 두 기준이 있습니다.\n"
+				+ "AI·SW학 (세부전공 공통 행: 소프트웨어·인공지능·데이터사이언스·XR콘텐츠·지능형IoT·휴먼머신인터랙션): "
 				+ match.group(1).replaceAll("\\s+", " ")
-				+ "\nAI시스템반도체학 (별도 행): " + match.group(2).replaceAll("\\s+", " ")));
+				+ "\n" + labeledCredits("AI·SW학", match.group(1))
+				+ "\nAI시스템반도체학 (별도 행): " + match.group(2).replaceAll("\\s+", " ")
+				+ "\n" + labeledCredits("AI시스템반도체학", match.group(2))));
+	}
+
+	private static String labeledCredits(String major, String row) {
+		String[] credits = row.strip().split("\\s+");
+		return major + ": 단일전공 계열공통학점 " + credits[0] + "학점; 단일전공 전공학점 " + credits[1]
+				+ "학점; 단일전공 합계 " + credits[2] + "학점; 다전공 제1전공 계열공통학점 " + credits[3]
+				+ "학점; 다전공 제1전공 전공학점 " + credits[4] + "학점; 다전공 제2전공 전공학점 " + credits[5]
+				+ "학점; 졸업학점 " + credits[6] + "학점";
 	}
 }

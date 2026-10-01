@@ -31,8 +31,9 @@ class SpringAiGroundedAnswerGeneratorTest {
 		var criteria = new com.hanshin.hsu_guide.retrieval.QueryCriteria("사회복지학", 2023, null, List.of(), null);
 		var prompt = new GroundedAnswerPromptBuilder(objectMapper).build("컴공 졸업요건", GroundedContext.from(List.of(chunk("표")), criteria));
 		var payload = objectMapper.readTree(prompt.userMessage());
-		assertThat(payload.get("resolvedCriteria").get("department").asText()).isEqualTo("사회복지학");
-		assertThat(payload.get("resolvedCriteria").get("admissionYear").asInt()).isEqualTo(2023);
+		assertThat(payload.path("최종 적용 조건").path("학과·계열").asText()).isEqualTo("사회복지학");
+		assertThat(payload.path("최종 적용 조건").path("입학 연도").asInt()).isEqualTo(2023);
+		assertThat(prompt.userMessage()).doesNotContain("resolvedCriteria", "admissionYear", "documentTypes");
 	}
 
 	@Test
