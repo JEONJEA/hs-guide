@@ -92,7 +92,12 @@ public final class EvaluationReportWriter {
 
 		GenerationMetrics generation = metrics.generation();
 		if (generation != null) {
-			out.append("## 답변 생성\n\n| 지표 | 값 |\n|---|---|\n");
+			out.append("## 답변 생성\n\n검색 지표는 문서·페이지 중첩, 인용 유효성은 출처 존재 여부입니다. 답변의 의미적 정확도는 별도 원문 검토가 필요합니다.\n\n| 지표 | 값 |\n|---|---|\n");
+			var factChecks = report.cases().stream().filter(c -> c.generation() != null).flatMap(c -> c.generation().factChecks().stream()).toList();
+			row(out, "사실 검사 통과 (대상·항목·범위·값·단위)", factChecks.isEmpty() ? "미설정" : factChecks.stream().filter(CaseResult.FactCheck::passed).count() + "/" + factChecks.size());
+			var usage = report.cases().stream().filter(c -> c.generation() != null && c.generation().metrics() != null).map(c -> c.generation().metrics()).toList();
+			row(out, "기록된 생성 입력 / 출력 토큰", usage.stream().mapToLong(m -> m.inputTokens() == null ? 0 : m.inputTokens()).sum() + " / " + usage.stream().mapToLong(m -> m.outputTokens() == null ? 0 : m.outputTokens()).sum());
+			row(out, "토큰 기록 문항 수", usage.stream().filter(m -> m.inputTokens() != null && m.outputTokens() != null).count() + " (미제공은 합계에서 제외)");
 			row(out, "상태 정확도", format(generation.statusAccuracy()));
 			row(out, "상태 불일치", idList(generation.statusFailedCaseIds()));
 			row(out, "핵심어 충족률", format(generation.keywordAccuracy()));

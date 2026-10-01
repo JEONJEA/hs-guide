@@ -4,6 +4,7 @@ import com.hanshin.hsu_guide.chat.application.AnswerDraft;
 import com.hanshin.hsu_guide.chat.application.AnswerGenerationUnavailableException;
 import com.hanshin.hsu_guide.chat.application.GroundedAnswerGenerator;
 import com.hanshin.hsu_guide.chat.application.GroundedContext;
+import com.hanshin.hsu_guide.chat.application.GeneratedAnswer;
 import com.hanshin.hsu_guide.chat.application.InvalidAnswerDraftException;
 import com.hanshin.hsu_guide.chat.prompt.AnswerPrompt;
 import com.hanshin.hsu_guide.chat.prompt.GroundedAnswerPromptBuilder;
@@ -49,6 +50,11 @@ public final class SpringAiGroundedAnswerGenerator implements GroundedAnswerGene
 
 	@Override
 	public AnswerDraft generate(String question, GroundedContext context) {
+		return generateMeasured(question, context).draft();
+	}
+
+	@Override
+	public GeneratedAnswer generateMeasured(String question, GroundedContext context) {
 		AnswerPrompt answerPrompt = promptBuilder.build(question, context);
 		Prompt prompt = new Prompt(
 				List.of(
@@ -57,6 +63,7 @@ public final class SpringAiGroundedAnswerGenerator implements GroundedAnswerGene
 				options);
 
 		ChatResponse response;
+		long started = System.nanoTime();
 		try {
 			response = chatModel.call(prompt);
 		}
@@ -71,7 +78,14 @@ public final class SpringAiGroundedAnswerGenerator implements GroundedAnswerGene
 			throw new InvalidAnswerDraftException();
 		}
 		try {
-			return objectMapper.readValue(content, AnswerDraft.class);
+			var usage = response.getMetadata() == null ? null : response.getMetadata().getUsage();
+			var result = new GeneratedAnswer(objectMapper.readValue(content, AnswerDraft.class),
+					(System.nanoTime() - started) / 1_000_000,
+					usage == null ? null : usage.getPromptTokens(), usage == null ? null : usage.getCompletionTokens());
+			org.slf4j.LoggerFactory.getLogger(getClass()).info(
+					"Answer generation; traceId={}, millis={}, inputTokens={}, outputTokens={}",
+					org.slf4j.MDC.get("traceId"), result.millis(), result.inputTokens(), result.outputTokens());
+			return result;
 		}
 		catch (JacksonException exception) {
 			throw new InvalidAnswerDraftException(exception);

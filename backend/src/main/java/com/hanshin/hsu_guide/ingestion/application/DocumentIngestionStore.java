@@ -9,7 +9,7 @@ public interface DocumentIngestionStore {
 
 	RegisteredDocument createProcessing(DocumentCreateCommand command);
 
-	RegisteredDocument complete(long documentId, int pageCount, List<EmbeddedDocumentChunk> chunks);
+	RegisteredDocument complete(long documentId, long attempt, int pageCount, List<EmbeddedDocumentChunk> chunks);
 
-	void fail(long documentId, String failureReason);
+	void fail(long documentId, long attempt, String failureReason);
 }

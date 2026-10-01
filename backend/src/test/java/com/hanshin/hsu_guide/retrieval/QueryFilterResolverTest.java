@@ -22,7 +22,7 @@ class QueryFilterResolverTest {
 	@Test
 	void extractsDepartmentAdmissionYearAcademicYearAndDocumentType() {
 		QueryCriteria criteria = resolver.resolve(
-				"2023학번 컴퓨터 공학부 학생의 2026학년도 졸업요건을 알려줘",
+				"2023학번 컴퓨터 공학부 학생의 2026학년도 졸업학점을 알려줘",
 				QueryFilters.empty());
 
 		assertThat(criteria.department()).isEqualTo("컴퓨터공학부");
@@ -52,7 +52,7 @@ class QueryFilterResolverTest {
 	void rejectsConflictBetweenExplicitFilterAndQuestion() {
 		QueryFilters filters = new QueryFilters(null, 2022, null, List.of(), null);
 
-		assertThatThrownBy(() -> resolver.resolve("2023학번 졸업요건", filters))
+		assertThatThrownBy(() -> resolver.resolve("2023학번 졸업학점", filters))
 				.isInstanceOf(QueryFilterConflictException.class)
 				.hasMessageContaining("admissionYear");
 	}
@@ -74,7 +74,7 @@ class QueryFilterResolverTest {
 				List.of(DocumentType.SCHOLARSHIP_GUIDE),
 				null);
 
-		assertThatThrownBy(() -> resolver.resolve("졸업요건을 알려줘", filters))
+		assertThatThrownBy(() -> resolver.resolve("졸업학점을 알려줘", filters))
 				.isInstanceOf(QueryFilterConflictException.class)
 				.hasMessageContaining("documentTypes");
 	}
@@ -83,7 +83,7 @@ class QueryFilterResolverTest {
 	void recognizesGraduationCreditQuestionsWithoutTheWordGraduationRequirements() {
 		for (String question : List.of(
 				"23학번 소프트웨어 졸업하려면 이수학점이 몇이야",
-				"졸업 요건 알려줘",
+				"졸업 학점 알려줘",
 				"졸업하려면 몇 학점 들어야 돼?",
 				"복수전공하면 전공학점 몇 학점이야?")) {
 			assertThat(resolver.resolve(question, QueryFilters.empty()).documentTypes())
@@ -94,7 +94,8 @@ class QueryFilterResolverTest {
 				"졸업예정증명서는 언제부터 발급돼?",
 				"졸업논문은 언제 이수해?",
 				"부전공 이수학점은 몇 학점이야?",
-				"수강신청 최대 학점은?")) {
+				"수강신청 최대 학점은?", "졸업요건 알려줘", "졸업조건 알려줘",
+				"부전공학점은 몇 학점 필요해?", "2026학번 사회복지학 졸업요건에 다전공이 필수야?")) {
 			assertThat(resolver.resolve(question, QueryFilters.empty()).documentTypes())
 					.as(question)
 					.isEmpty();
@@ -129,7 +130,7 @@ class QueryFilterResolverTest {
 		QueryFilterResolver withAliases = new QueryFilterResolver(new DepartmentDictionary(
 				List.of("컴퓨터공학부"), Map.of("컴퓨터공학부", List.of("컴공"))));
 
-		QueryCriteria abbreviated = withAliases.resolve("21학번 컴공 졸업요건 뭐야?", QueryFilters.empty());
+		QueryCriteria abbreviated = withAliases.resolve("21학번 컴공 졸업학점 뭐야?", QueryFilters.empty());
 		assertThat(abbreviated.department()).isEqualTo("컴퓨터공학부");
 		assertThat(abbreviated.admissionYear()).isEqualTo(2021);
 		assertThat(abbreviated.documentTypes()).containsExactly(DocumentType.GRADUATION_REQUIREMENTS);
@@ -146,7 +147,7 @@ class QueryFilterResolverTest {
 
 		assertThat(criteria.admissionYear()).isNull();
 		assertThat(criteria.academicYear()).isNull();
-		assertThat(resolver.resolve("2021학번 졸업요건", QueryFilters.empty()).admissionYear()).isEqualTo(2021);
+		assertThat(resolver.resolve("2021학번 졸업학점", QueryFilters.empty()).admissionYear()).isEqualTo(2021);
 	}
 
 	@Test
@@ -155,7 +156,7 @@ class QueryFilterResolverTest {
 				List.of("컴퓨터공학부"), Map.of("컴퓨터공학부", List.of("컴공"))));
 		QueryFilters filters = new QueryFilters("컴공", 2021, null, List.of(), null);
 
-		QueryCriteria criteria = withAliases.resolve("컴퓨터공학부 21학번 졸업요건", filters);
+		QueryCriteria criteria = withAliases.resolve("컴퓨터공학부 21학번 졸업학점", filters);
 
 		assertThat(criteria.department()).isEqualTo("컴퓨터공학부");
 		assertThat(criteria.admissionYear()).isEqualTo(2021);
@@ -165,7 +166,7 @@ class QueryFilterResolverTest {
 	void rejectsTwoDigitYearThatConflictsWithExplicitFilter() {
 		QueryFilters filters = new QueryFilters(null, 2023, null, List.of(), null);
 
-		assertThatThrownBy(() -> resolver.resolve("21학번 졸업요건", filters))
+		assertThatThrownBy(() -> resolver.resolve("21학번 졸업학점", filters))
 				.isInstanceOf(QueryFilterConflictException.class)
 				.hasMessageContaining("admissionYear");
 	}

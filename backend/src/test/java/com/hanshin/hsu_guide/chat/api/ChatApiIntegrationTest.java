@@ -117,7 +117,7 @@ class ChatApiIntegrationTest extends PostgresIntegrationTestSupport {
 				.andExpect(jsonPath("$.clarification.originalQuestion").value("졸업요건을 알려줘"))
 				.andExpect(jsonPath("$.clarification.missingFields[0]").value("department"))
 				.andExpect(jsonPath("$.clarification.missingFields[1]").value("admissionYear"))
-				.andExpect(jsonPath("$.clarification.resolvedFilters.documentTypes[0]").value("GRADUATION_REQUIREMENTS"));
+				.andExpect(jsonPath("$.clarification.resolvedFilters.documentTypes").isEmpty());
 
 		assertThat(embeddingClient.calls).isZero();
 		assertThat(answerGenerator.calls).isZero();

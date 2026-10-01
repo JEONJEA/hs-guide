@@ -63,4 +63,11 @@ public class DocumentController {
 				.map(DocumentSummaryResponse::from)
 				.toList();
 	}
+
+	@Operation(summary = "실패하거나 30분 이상 중단된 문서 재처리", description = "원본 PDF를 다시 첨부합니다. 기존 메타데이터를 사용하며 다른 파일과 정상·진행 중 문서는 거부합니다.")
+	@PostMapping(path = "/{id}/retry", consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+	public DocumentRegistrationResponse retry(@org.springframework.web.bind.annotation.PathVariable long id,
+			@RequestPart("file") MultipartFile file) {
+		return DocumentRegistrationResponse.from(documentService.retry(id, file));
+	}
 }

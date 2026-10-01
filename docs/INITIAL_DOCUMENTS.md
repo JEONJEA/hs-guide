@@ -24,7 +24,7 @@
 | `장학제도.pdf` | 교내·교외장학 및 신청 제한 | 전교 공통 | 구분 없음 | 미상 | [장학제도](https://www.hs.ac.kr/kor/4946/subview.do) |
 | `graduateCredit(졸업학점2019~2022학번).pdf` | 학부·전공별 최소 전공 이수학점 | 복수 학부·전공 | 2019~2022 | 해당 없음 | [공식 PDF](https://portal.hs.ac.kr/sites/kor/files/graduateCredit%28%EC%A1%B8%EC%97%85%ED%95%99%EC%A0%902019~2022%ED%95%99%EB%B2%88%29.pdf) |
 | `graduateCredit(졸업학점2023~2025학번).pdf` | 계열·전공별 최소 전공 이수학점 | 복수 계열·전공 | 2023~2025 | 해당 없음 | [공식 PDF](https://www.hs.ac.kr/sites/kor/files/graduateCredit%28%EC%A1%B8%EC%97%85%ED%95%99%EC%A0%902023~2025%ED%95%99%EB%B2%88%29.pdf) |
-| `2026 신편입생 대학생활 가이드북 - 내지(최종) 게시.pdf` | 2026 신·편입생 대학생활 안내 | 전교 공통 | 2026 신·편입생 | 2026 | [공식 게시글](https://www.hs.ac.kr/bbs/kor/24/153131/artclView.do) |
+| `2026 신편입생 대학생활 가이드북 - 내지(최종) 게시.pdf` | 2026 신·편입생 대학생활 안내 | 전교 공통 | chunk별 적용: 검토된 공통 안내는 제한 없음, 나머지는 2026 ([범위 검토](GUIDE_SCOPE_REVIEW.md)) | 2026 | [공식 게시글](https://www.hs.ac.kr/bbs/kor/24/153131/artclView.do) |
 | `2026_한신대_정시신입생_모집요강.pdf` | 2026 정시 전형·일정·수능 반영·전형료·장학·전공배정 안내 | 전교 공통 | 2026 신입생 | 2026 | [입학처 공식 PDF](https://ent.hs.ac.kr/upload_data/mojib/RF(0)_250910101242.pdf) |
 
 ## 임시 documentType 값

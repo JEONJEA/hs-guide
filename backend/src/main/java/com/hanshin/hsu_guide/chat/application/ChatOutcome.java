@@ -10,13 +10,18 @@ public record ChatOutcome(
 		ChatStatus status,
 		List<AnswerSource> sources,
 		RetrievalSummary retrieval,
-		ClarificationState clarification) {
+		ClarificationState clarification,
+		ChatMetrics metrics) {
 
 	public ChatOutcome {
 		sources = List.copyOf(sources);
 	}
 
 	public ChatOutcome(String answer, ChatStatus status, List<AnswerSource> sources, RetrievalSummary retrieval) {
-		this(answer, status, sources, retrieval, null);
+		this(answer, status, sources, retrieval, null, null);
+	}
+
+	public ChatOutcome(String answer, ChatStatus status, List<AnswerSource> sources, RetrievalSummary retrieval, ClarificationState clarification) {
+		this(answer, status, sources, retrieval, clarification, null);
 	}
 }

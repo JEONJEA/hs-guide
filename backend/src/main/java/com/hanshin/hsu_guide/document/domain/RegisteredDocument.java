@@ -8,5 +8,10 @@ public record RegisteredDocument(
 		DocumentStatus status,
 		Integer pageCount,
 		long chunkCount,
-		OffsetDateTime createdAt) {
+		OffsetDateTime createdAt,
+		long processingAttempt) {
+	public RegisteredDocument(long id, String title, DocumentStatus status, Integer pageCount,
+			long chunkCount, OffsetDateTime createdAt) {
+		this(id, title, status, pageCount, chunkCount, createdAt, 1);
+	}
 }

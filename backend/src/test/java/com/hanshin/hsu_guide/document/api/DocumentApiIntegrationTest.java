@@ -98,7 +98,8 @@ class DocumentApiIntegrationTest extends PostgresIntegrationTestSupport {
 				.andExpect(jsonPath("$[0].status").value("READY"))
 				.andExpect(jsonPath("$[0].chunkCount").value(greaterThan(0)))
 				.andExpect(jsonPath("$[0].fileHash").doesNotExist())
-				.andExpect(jsonPath("$[0].originalFileName").doesNotExist())
+				.andExpect(jsonPath("$[0].originalFileName").value("guide.pdf"))
+				.andExpect(jsonPath("$[0].retryable").value(false))
 				.andExpect(jsonPath("$[1].title").value("첫 번째 문서"));
 	}
 
@@ -270,6 +271,28 @@ class DocumentApiIntegrationTest extends PostgresIntegrationTestSupport {
 				.andExpect(jsonPath("$.paths['/api/documents'].post.responses['503']").exists())
 				.andExpect(jsonPath("$.paths['/api/documents'].post.description")
 						.value(org.hamcrest.Matchers.containsString("READY")));
+	}
+
+	@Test
+	void retriesFailedDocumentUsingSameFileAndPreservesMetadata() throws Exception {
+		var original = pdf("retry.pdf", "retry fixture");
+		embeddingClient.failWith(new EmbeddingFailureException());
+		mockMvc.perform(multipart("/api/documents").file(original).file(metadata(validMetadata("재처리 원본"))))
+				.andExpect(status().isServiceUnavailable());
+		long id = jdbcTemplate.queryForObject("SELECT id FROM documents", Long.class);
+		mockMvc.perform(get("/api/documents"))
+				.andExpect(jsonPath("$[0].retryable").value(true))
+				.andExpect(jsonPath("$[0].failureReason").value("EMBEDDING_UNAVAILABLE"));
+		mockMvc.perform(multipart("/api/documents/{id}/retry", id).file(pdf("other.pdf", "wrong fixture")))
+				.andExpect(status().isBadRequest());
+		embeddingClient.reset();
+		mockMvc.perform(multipart("/api/documents/{id}/retry", id).file(original))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id))
+				.andExpect(jsonPath("$.title").value("재처리 원본"))
+				.andExpect(jsonPath("$.status").value("READY"));
+		mockMvc.perform(multipart("/api/documents/{id}/retry", id).file(original))
+				.andExpect(status().isConflict());
+		assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM documents", Integer.class)).isEqualTo(1);
 	}
 
 	private MockMultipartFile pdf(String fileName, String uniqueContent) throws Exception {

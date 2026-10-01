@@ -202,7 +202,7 @@ class DocumentServiceTest {
 		assertThatThrownBy(() -> scenario.service().register(scenario.file(), metadata()))
 				.isInstanceOf(DuplicateDocumentException.class);
 
-		assertThat(scenario.calls).isEmpty();
+		assertThat(scenario.calls).containsExactly("createProcessing");
 	}
 
 	@Test
@@ -317,6 +317,7 @@ class DocumentServiceTest {
 		@Override
 		public RegisteredDocument complete(
 				long documentId,
+				long attempt,
 				int pageCount,
 				List<EmbeddedDocumentChunk> chunks) {
 			calls.add("complete");
@@ -325,7 +326,7 @@ class DocumentServiceTest {
 		}
 
 		@Override
-		public void fail(long documentId, String failureReason) {
+		public void fail(long documentId, long attempt, String failureReason) {
 			calls.add("fail");
 		}
 	}
@@ -356,6 +357,7 @@ class DocumentServiceTest {
 				@Override
 				public RegisteredDocument createProcessing(DocumentCreateCommand command) {
 					calls.add("createProcessing");
+					if (duplicate) throw new DuplicateDocumentException();
 					if (createFailure != null) {
 						throw createFailure;
 					}
@@ -363,7 +365,7 @@ class DocumentServiceTest {
 				}
 
 				@Override
-				public RegisteredDocument complete(long documentId, int pageCount, List<EmbeddedDocumentChunk> chunks) {
+				public RegisteredDocument complete(long documentId, long attempt, int pageCount, List<EmbeddedDocumentChunk> chunks) {
 					calls.add("complete");
 					if (completionFailure != null) {
 						throw completionFailure;
@@ -372,7 +374,7 @@ class DocumentServiceTest {
 				}
 
 				@Override
-				public void fail(long documentId, String reason) {
+				public void fail(long documentId, long attempt, String reason) {
 					calls.add("fail");
 					failureReason = reason;
 					if (failureTransitionFailure != null) {

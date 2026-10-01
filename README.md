@@ -62,6 +62,8 @@ docker compose ps
 1. `vector` extension 활성화
 2. 문서 metadata용 `documents` 테이블 생성
 3. 페이지·heading·JSON metadata·`vector(1536)`를 저장하는 `document_chunks` 테이블과 cosine HNSW index 생성
+4. 처리 시도 번호·시작 시각을 추가해 실패 및 중단 문서의 재처리 지원
+5. 검토한 2026 대학생활 가이드북 구간의 입학 연도 범위 보정 (embedding 유지)
 
 ```powershell
 $env:OPENAI_API_KEY = '실제 키'
@@ -81,14 +83,15 @@ DB만 중지할 때는 `docker compose down`을 사용합니다. 저장 데이�
 | Method | 경로 | 설명 |
 |---|---|---|
 | `POST` | `/api/documents` | `file` PDF와 JSON `metadata` multipart 등록 |
-| `GET` | `/api/documents` | 문서 목록을 최신 등록순으로 조회 |
+| `GET` | `/api/documents` | 문서 목록·실패 사유·재시도 가능 여부 조회 |
+| `POST` | `/api/documents/{id}/retry` | 원래 PDF의 `file` part만 다시 보내 기존 조건으로 재처리 |
 
 애플리케이션 실행 후 다음 주소에서 multipart 요청 구조와 응답을 직접 확인할 수 있습니다.
 
 - Swagger UI: `http://localhost:8080/swagger-ui.html`
 - OpenAPI JSON: `http://localhost:8080/v3/api-docs`
 
-등록 요청의 `file` part는 파일명 확장자, `application/pdf` content type, 파일 시작의 `%PDF-` 시그니처와 PDFBox 구조 파싱을 모두 검사합니다. 암호화됐거나 페이지가 없는 파일도 거부합니다. 동일 바이너리는 파일명이 달라도 SHA-256 hash 고유 제약으로 `409 Conflict`가 반환됩니다. metadata 검증 또는 PDF 형식 오류는 RFC Problem Details 형식으로 반환되며 `code`, `message`, `path`, `timestamp`, `traceId`를 포함합니다.
+등록 요청의 `file` part는 파일명 확장자, `application/pdf` content type, 파일 시작의 `%PDF-` 시그니처와 PDFBox 구조 파싱을 모두 검사합니다. 암호화됐거나 페이지가 없는 파일도 거부합니다. 동일 바이너리의 문서가 `READY`이거나 처리 시작 후 30분 이내면 `409 Conflict`를 반환합니다. `FAILED` 또는 30분을 넘긴 `PROCESSING`은 같은 문서 ID로 다시 처리할 수 있습니다. 재시도 API는 SHA-256으로 원래 PDF인지 확인하며 적용 조건을 보존합니다. 처리 시도 번호와 DB 잠금으로 동시 재시도 및 이전 작업의 늦은 완료가 새 결과를 덮어쓰지 못하게 합니다. metadata 검증 또는 PDF 형식 오류는 RFC Problem Details 형식으로 반환되며 `code`, `message`, `path`, `timestamp`, `traceId`를 포함합니다.
 
 현재 업로드 제한은 파일 20MB, 전체 multipart 요청 21MB입니다. PDF 구조 파싱, 본문 추출과 텍스트 레이어 검사는 등록 과정에서 수행됩니다.
 
@@ -98,7 +101,7 @@ DB만 중지할 때는 `docker compose down`을 사용합니다. 저장 데이�
 
 ```json
 {
-  "question": "2021학번 컴퓨터공학부 졸업요건을 알려줘",
+  "question": "2021학번 컴퓨터공학부 졸업학점을 알려줘",
   "filters": {
     "department": "컴퓨터공학부",
     "admissionYear": 2021,
@@ -114,7 +117,7 @@ DB만 중지할 때는 `docker compose down`을 사용합니다. 저장 데이�
 - `INSUFFICIENT_EVIDENCE`: 검색 결과가 없거나 답변·인용을 검증할 수 없음
 - `NEEDS_CLARIFICATION`: 졸업요건처럼 적용 대상을 결정할 학과 또는 입학 연도가 부족함
 
-`NEEDS_CLARIFICATION` 응답에는 `clarification`(원래 질문, 빠진 조건, 해석한 조건)이 들어 있습니다. 학생의 다음 입력과 함께 이 값을 그대로 보내면 서버가 원래 질문에 이어 처리합니다. 서버는 대화를 저장하지 않습니다.
+`NEEDS_CLARIFICATION` 응답에는 `clarification`(원래 질문, 빠진 조건, 해석한 조건)이 들어 있습니다. 학생의 다음 입력과 함께 이 값을 그대로 보내면 서버가 원래 질문에 이어 처리합니다. 서버는 대화를 저장하지 않습니다. 정정된 조건은 다음 턴에도 유지하고 최종 조건을 모델에 별도로 전달합니다. 일반 졸업요건·부전공 질문은 안내 문서도 검색하며, 졸업학점표에 한정할 수 있는 질문에만 자동 문서 유형 필터를 적용합니다.
 
 ```json
 {
@@ -122,7 +125,7 @@ DB만 중지할 때는 `docker compose down`을 사용합니다. 저장 데이�
   "clarification": {
     "originalQuestion": "컴공 졸업요건 알려줘",
     "missingFields": ["admissionYear"],
-    "resolvedFilters": { "department": "컴퓨터공학부", "documentTypes": ["GRADUATION_REQUIREMENTS"] }
+    "resolvedFilters": { "department": "컴퓨터공학부", "documentTypes": [] }
   }
 }
 ```
@@ -131,18 +134,19 @@ DB만 중지할 때는 `docker compose down`을 사용합니다. 저장 데이�
 
 ## RAG 평가
 
-사람이 정답 페이지를 확인한 43개 질문으로 조건 해석, 검색, 답변 품질을 측정합니다. 로컬 DB에 문서가 등록되어 있어야 하며, `OPENAI_API_KEY`는 셸 환경변수나 루트 `.env`에서 읽습니다.
+회귀 평가 45문항과 별도 홀드아웃 10문항으로 조건 해석, 검색, 답변 품질을 측정합니다. 페이지 일치와 핵심어 포함은 의미 정확도와 구분하며, 홀드아웃에는 대상·항목·값·단위 사실 검사를 추가했습니다. 로컬 DB에 문서가 등록되어 있어야 하며, `OPENAI_API_KEY`는 셸 환경변수나 루트 `.env`에서 읽습니다.
 
 ```powershell
 Set-Location backend
 $env:GRADLE_USER_HOME = Join-Path (Resolve-Path ..) '.gradle-local'
-.\gradlew.bat ragEvaluation              # 검색까지만 측정 (LLM 호출 없음)
+.\gradlew.bat ragEvaluation              # 검색까지 측정 (OpenAI embedding 호출)
 .\gradlew.bat ragEvaluation -Pmode=full  # ChatService 전체 흐름 포함
+.\gradlew.bat ragEvaluation -Pmode=full '-Pdataset=src/evaluation/resources/hsu-rag-holdout.yaml'
 ```
 
 결과는 `docs/evaluation/results/`에 JSON과 Markdown으로 저장됩니다. 데이터셋 형식, 지표 정의, 현재 기준선과 발견한 문제는 [`docs/evaluation/README.md`](docs/evaluation/README.md)를 참고하세요.
 
-## 프런트엔드 (챗봇 화면)
+## 프런트엔드 (챗봇·문서 관리)
 
 백엔드를 `8080` 포트로 실행한 뒤 Vite 개발 서버를 띄웁니다. `/api` 요청은 `8080`으로 프록시됩니다.
 
@@ -154,6 +158,7 @@ npm run dev
 
 `http://127.0.0.1:5173`에서 우측 하단 버튼으로 챗봇을 엽니다. 호스트는 `package.json`의 `dev` 스크립트에 들어 있습니다. PowerShell에서 `npm run dev -- --host ...`처럼 인자를 넘기면 `--`가 전달되지 않아 `vite 127.0.0.1`(루트 폴더로 해석)로 실행되고 모든 요청이 404가 되므로 그렇게 실행하지 않습니다.
 
+- `/documents`에서 PDF 등록, 적용 조건 입력, 처리 상태·실패 사유 확인 및 같은 PDF 재처리를 할 수 있습니다. 처리 중에는 목록을 5초마다 갱신합니다. 원본 PDF는 서버에 보관하지 않으므로 재시도할 때 다시 선택해야 합니다.
 - 답변 요청은 최대 60초 기다리며, 15초가 넘으면 오래 걸린다는 안내를 표시합니다.
 - 오류는 시간 초과, 연결 오류, 질문 처리 불가(400), 서비스 일시 중단(503)으로 구분해 표시하고, 일시적 오류에는 다시 시도 버튼을 둡니다.
 - `NEEDS_CLARIFICATION` 응답의 `clarification`을 저장해 다음 입력에 함께 보냅니다. "새 질문으로 묻기"를 누르면 보내지 않습니다.
@@ -169,4 +174,4 @@ $env:GRADLE_USER_HOME = Join-Path (Resolve-Path ..) '.gradle-local'
 .\gradlew.bat clean test
 ```
 
-테스트 profile은 외부 호출에 사용되지 않는 가짜 API key를 사용합니다. 기본 테스트는 실제 OpenAI key가 없어도 동작하며 네트워크 모델 호출을 수행하지 않습니다. Docker가 실행 중이면 Testcontainers가 격리된 pgvector DB를 만들고 Flyway migration, `vector(1536)` 타입과 테스트 vector의 cosine 거리 정렬까지 검증합니다.
+테스트 profile은 외부 호출에 사용되지 않는 가짜 API key를 사용합니다. 기본 테스트는 실제 OpenAI key가 없어도 동작하며 네트워크 모델 호출을 수행하지 않습니다. Docker 실행이 필수이며, 사용할 수 없으면 DB 테스트를 생략하지 않고 실패합니다. Testcontainers가 격리된 pgvector DB를 만들고 Flyway migration, `vector(1536)` 타입과 테스트 vector의 cosine 거리 정렬까지 검증합니다.

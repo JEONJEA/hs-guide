@@ -52,9 +52,22 @@ public class DocumentService {
 
 	public RegisteredDocument register(MultipartFile file, DocumentMetadataRequest metadata) {
 		InspectedPdf inspectedPdf = pdfFileInspector.inspect(file);
-		if (documentRepository.existsByFileHash(inspectedPdf.sha256())) {
-			throw new DuplicateDocumentException();
+		return register(inspectedPdf, metadata);
+	}
+
+	public RegisteredDocument retry(long id, MultipartFile file) {
+		DocumentSummary saved = documentRepository.findAllSummaries().stream().filter(document -> document.id() == id)
+				.findFirst().orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
+		InspectedPdf inspected = pdfFileInspector.inspect(file);
+		if (!documentRepository.matchesFileHash(id, inspected.sha256())) {
+			throw new InvalidPdfException("재처리하려면 처음 등록했던 것과 동일한 내용의 PDF를 선택해 주세요.");
 		}
+		return register(inspected, new DocumentMetadataRequest(saved.title(), saved.documentType(), saved.category(),
+				saved.department(), saved.academicYear(), saved.admissionYearFrom(), saved.admissionYearTo(),
+				saved.effectiveFrom(), saved.effectiveTo(), saved.revision(), saved.sourceUrl()));
+	}
+
+	private RegisteredDocument register(InspectedPdf inspectedPdf, DocumentMetadataRequest metadata) {
 
 		DocumentCreateCommand command = new DocumentCreateCommand(
 				metadata.title().trim(),
@@ -105,12 +118,12 @@ public class DocumentService {
 			for (int index = 0; index < drafts.size(); index++) {
 				embeddedChunks.add(new EmbeddedDocumentChunk(drafts.get(index), embeddings.get(index)));
 			}
-			return ingestionStore.complete(processing.id(), pages.size(), embeddedChunks);
+			return ingestionStore.complete(processing.id(), processing.processingAttempt(), pages.size(), embeddedChunks);
 		}
 		catch (RuntimeException exception) {
 			RuntimeException mapped = mapProcessingFailure(exception);
 			try {
-				ingestionStore.fail(processing.id(), failureReason(mapped));
+				ingestionStore.fail(processing.id(), processing.processingAttempt(), failureReason(mapped));
 			}
 			catch (RuntimeException compensationFailure) {
 				mapped.addSuppressed(new DocumentFailurePersistenceException(

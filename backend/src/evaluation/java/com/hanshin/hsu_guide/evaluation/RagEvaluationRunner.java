@@ -71,7 +71,7 @@ public final class RagEvaluationRunner {
 				chunkingProperties.maxTokens(),
 				chunkingProperties.overlapTokens(),
 				chunkingProperties.algorithmVersion(),
-				"미수집 (Phase 10 관찰 가능성에서 추가)");
+				"문항별 generation.metrics의 inputTokens/outputTokens (null은 공급자 미제공)");
 	}
 
 	public List<DocumentInventory> documents() {
@@ -117,9 +117,10 @@ public final class RagEvaluationRunner {
 					evaluationCase.question(),
 					evaluationCase.filters().toQueryFilters(),
 					null);
-			if (evaluationCase.followUpAnswer() != null && prepared.needsClarification()) {
+			for (String followUp : evaluationCase.turns()) {
+				if (!prepared.needsClarification()) break;
 				prepared = chatService.prepare(
-						evaluationCase.followUpAnswer(),
+						followUp,
 						QueryFilters.empty(),
 						new FollowUp(prepared.originalQuestion(), withoutReferenceDate(prepared.criteria())));
 			}
@@ -150,9 +151,7 @@ public final class RagEvaluationRunner {
 		return new CaseResult(
 				evaluationCase.id(),
 				evaluationCase.category(),
-				evaluationCase.followUpAnswer() == null
-						? evaluationCase.question()
-						: evaluationCase.question() + " → (후속 답변) " + evaluationCase.followUpAnswer(),
+				evaluationCase.question() + (evaluationCase.turns().isEmpty() ? "" : " → " + String.join(" → ", evaluationCase.turns())),
 				evaluationCase.tags(),
 				evaluationCase.knownGap(),
 				evaluationCase.expectedStatus(),
@@ -224,9 +223,10 @@ public final class RagEvaluationRunner {
 		try {
 			outcome = chatService.answer(evaluationCase.question(), evaluationCase.filters().toQueryFilters());
 			// A two-turn case answers the clarification the way a chat client would.
-			if (evaluationCase.followUpAnswer() != null && outcome.clarification() != null) {
+			for (String followUp : evaluationCase.turns()) {
+				if (outcome.clarification() == null) break;
 				outcome = chatService.answer(
-						evaluationCase.followUpAnswer(),
+						followUp,
 						QueryFilters.empty(),
 						new FollowUp(
 								outcome.clarification().originalQuestion(),
@@ -246,17 +246,20 @@ public final class RagEvaluationRunner {
 		List<AnswerSourceResult> sources = outcome.sources().stream()
 				.map(source -> answerSource(source, expected, storedLocations))
 				.toList();
+		String finalAnswer = outcome.answer();
 		return new GenerationResult(
 				status,
 				evaluationCase.acceptableStatuses().contains(status),
-				outcome.answer(),
+				finalAnswer,
 				sources,
 				status == OutcomeStatus.ANSWERED
 						? EvaluationScoring.missingKeywords(outcome.answer(), evaluationCase.expectedKeywords())
 						: List.of(),
 				EvaluationScoring.forbiddenPhrasesFound(outcome.answer(), evaluationCase.forbiddenPhrases()),
 				latency,
-				null);
+				null,
+				evaluationCase.expectedFacts().stream().map(fact -> new CaseResult.FactCheck(fact.label(), status == OutcomeStatus.ANSWERED && fact.matches(finalAnswer))).toList(),
+				outcome.metrics());
 	}
 
 	private GenerationResult generationWithoutAnswer(
@@ -272,7 +275,7 @@ public final class RagEvaluationRunner {
 				List.of(),
 				List.of(),
 				millis(started, System.nanoTime()),
-				error);
+				error, evaluationCase.expectedFacts().stream().map(fact -> new CaseResult.FactCheck(fact.label(), false)).toList(), null);
 	}
 
 	private AnswerSourceResult answerSource(

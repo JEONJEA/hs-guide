@@ -25,6 +25,17 @@ class EvaluationDatasetLoaderTest {
 	private final EvaluationDatasetLoader loader = new EvaluationDatasetLoader();
 
 	@Test
+	void loadsSeparateHoldoutWithMultiTurnAndFactChecks() throws IOException {
+		try (var stream = getClass().getResourceAsStream("/hsu-rag-holdout.yaml")) {
+			var dataset = loader.load(stream.readAllBytes());
+			assertThat(dataset.cases()).hasSize(10);
+			assertThat(dataset.cases()).anySatisfy(c -> assertThat(c.turns()).hasSize(2));
+			assertThat(dataset.cases()).anySatisfy(c -> assertThat(c.expectedFacts()).isNotEmpty());
+			loader.requireKnownDocuments(dataset, manifestTitles());
+		}
+	}
+
+	@Test
 	void bundledDatasetIsValidAndCoversEverySpecCategory() throws IOException {
 		EvaluationDataset dataset = loader.load(bundledDataset());
 

@@ -6,5 +6,7 @@ public interface DocumentRepository {
 
 	boolean existsByFileHash(String fileHash);
 
+	default boolean matchesFileHash(long documentId, String fileHash) { return false; }
+
 	List<DocumentSummary> findAllSummaries();
 }

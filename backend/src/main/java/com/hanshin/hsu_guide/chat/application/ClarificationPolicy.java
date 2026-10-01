@@ -12,7 +12,13 @@ public final class ClarificationPolicy {
 	public static final String ADMISSION_YEAR = "admissionYear";
 
 	public Optional<Clarification> clarificationFor(QueryCriteria criteria) {
-		if (!criteria.documentTypes().contains(DocumentType.GRADUATION_REQUIREMENTS)) {
+		return clarificationFor("", criteria);
+	}
+
+	public Optional<Clarification> clarificationFor(String question, QueryCriteria criteria) {
+		String compact = question.replaceAll("\\s+", "");
+		boolean generalGraduation = compact.contains("졸업요건") || compact.contains("졸업조건");
+		if (!generalGraduation && !criteria.documentTypes().contains(DocumentType.GRADUATION_REQUIREMENTS)) {
 			return Optional.empty();
 		}
 		boolean missingDepartment = criteria.department() == null;

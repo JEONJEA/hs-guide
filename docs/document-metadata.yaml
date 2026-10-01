@@ -92,8 +92,8 @@
   category: 대학생활
   department: null
   academicYear: 2026
-  admissionYearFrom: 2026
-  admissionYearTo: 2026
+  admissionYearFrom: null
+  admissionYearTo: null
   effectiveFrom: null
   effectiveTo: null
   sourceUrl: https://www.hs.ac.kr/bbs/kor/24/153131/artclView.do

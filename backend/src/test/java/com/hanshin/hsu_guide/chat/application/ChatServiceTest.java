@@ -24,9 +24,45 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ChatServiceTest {
 
+	@Test
+	void recoversOriginalConditionsWhenLegacyFollowUpOmitsResolvedFilters() {
+		var prepared = service(List.of()).prepare("21학번", QueryFilters.empty(),
+				new FollowUp("컴공 졸업학점 알려줘", null));
+		assertThat(prepared.criteria().department()).isEqualTo("컴퓨터공학부");
+		assertThat(prepared.criteria().admissionYear()).isEqualTo(2021);
+		assertThat(prepared.needsClarification()).isFalse();
+	}
+
 	private final List<String> embeddedQuestions = new ArrayList<>();
 	private final List<QueryCriteria> searchedCriteria = new ArrayList<>();
 	private final List<String> generatedQuestions = new ArrayList<>();
+	private final List<QueryCriteria> generatedCriteria = new ArrayList<>();
+
+	@Test
+	void keepsCorrectionsAcrossThreeTurnsAndSendsResolvedConditionsToModel() {
+		ChatService service = service(List.of(chunk(1, "사회복지학 48")));
+		ChatOutcome first = service.answer("컴공 졸업요건 알려줘", QueryFilters.empty());
+		ChatOutcome corrected = service.answer("아니 사복이요", QueryFilters.empty(), followUpOf(first));
+		assertThat(corrected.clarification().resolvedFilters().department()).isEqualTo("사회복지학");
+		ChatOutcome result = service.answer("23학번", QueryFilters.empty(), followUpOf(corrected));
+		assertThat(result.status()).isEqualTo(ChatStatus.ANSWERED);
+		assertThat(generatedCriteria).singleElement().satisfies(criteria -> {
+			assertThat(criteria.department()).isEqualTo("사회복지학");
+			assertThat(criteria.admissionYear()).isEqualTo(2023);
+		});
+	}
+
+	@Test
+	void sendsIntermediateAdmissionYearAndExplicitFiltersToModel() {
+		ChatService service = service(List.of(chunk(1, "학과별 학점 표")));
+		ChatOutcome first = service.answer("졸업학점 알려줘", QueryFilters.empty());
+		ChatOutcome second = service.answer("21학번", QueryFilters.empty(), followUpOf(first));
+		service.answer("사복이요", QueryFilters.empty(), followUpOf(second));
+		assertThat(generatedCriteria.getFirst().admissionYear()).isEqualTo(2021);
+		service.answer("졸업요건 알려줘", new QueryFilters("컴퓨터공학부", 2021, null, List.of(), null));
+		assertThat(generatedCriteria.getLast().department()).isEqualTo("컴퓨터공학부");
+		assertThat(generatedCriteria.getLast().admissionYear()).isEqualTo(2021);
+	}
 
 	@Test
 	void deduplicatesCitedChunksFromTheSameDocumentAndPageRange() {
@@ -54,7 +90,7 @@ class ChatServiceTest {
 		assertThat(first.clarification().originalQuestion()).isEqualTo("컴퓨터공학부 졸업요건 알려줘");
 		assertThat(first.clarification().missingFields()).containsExactly("admissionYear");
 		assertThat(first.clarification().resolvedFilters()).isEqualTo(new QueryFilters(
-				"컴퓨터공학부", null, null, List.of(DocumentType.GRADUATION_REQUIREMENTS), null));
+				"컴퓨터공학부", null, null, List.of(), null));
 		assertThat(embeddedQuestions).isEmpty();
 
 		ChatOutcome second = service.answer("21학번이요", QueryFilters.empty(), followUpOf(first));
@@ -64,7 +100,7 @@ class ChatServiceTest {
 		assertThat(searchedCriteria).singleElement().satisfies(criteria -> {
 			assertThat(criteria.department()).isEqualTo("컴퓨터공학부");
 			assertThat(criteria.admissionYear()).isEqualTo(2021);
-			assertThat(criteria.documentTypes()).containsExactly(DocumentType.GRADUATION_REQUIREMENTS);
+			assertThat(criteria.documentTypes()).isEmpty();
 			assertThat(criteria.referenceDate()).isEqualTo(LocalDate.of(2026, 9, 30));
 		});
 		assertThat(embeddedQuestions).containsExactly("컴퓨터공학부 졸업요건 알려줘\n21학번이요");
@@ -102,7 +138,7 @@ class ChatServiceTest {
 				"아 죄송해요, 사복이에요 23학번",
 				QueryFilters.empty(),
 				new FollowUp("컴퓨터공학부 졸업요건 알려줘", new QueryFilters(
-						"컴퓨터공학부", null, null, List.of(DocumentType.GRADUATION_REQUIREMENTS), null)));
+						"컴퓨터공학부", null, null, List.of(), null)));
 
 		assertThat(prepared.needsClarification()).isFalse();
 		assertThat(prepared.criteria().department()).isEqualTo("사회복지학");
@@ -145,6 +181,7 @@ class ChatServiceTest {
 				store,
 				properties);
 		GroundedAnswerGenerator generator = (question, context) -> {
+			generatedCriteria.add(context.criteria());
 			generatedQuestions.add(question);
 			return new AnswerDraft(
 					AnswerDecision.ANSWERED,

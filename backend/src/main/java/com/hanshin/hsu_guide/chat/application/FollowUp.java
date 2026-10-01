@@ -12,6 +12,6 @@ public record FollowUp(String originalQuestion, QueryFilters resolvedFilters) {
 		if (originalQuestion == null || originalQuestion.isBlank()) {
 			throw new IllegalArgumentException("originalQuestion must not be blank.");
 		}
-		resolvedFilters = resolvedFilters == null ? QueryFilters.empty() : resolvedFilters;
+		// Preserve absence so legacy requests can recover conditions from the original question.
 	}
 }

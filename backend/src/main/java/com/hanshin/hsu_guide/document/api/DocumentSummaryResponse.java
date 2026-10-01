@@ -16,7 +16,15 @@ public record DocumentSummaryResponse(
 		DocumentStatus status,
 		long chunkCount,
 		String sourceUrl,
-		OffsetDateTime createdAt) {
+		OffsetDateTime createdAt,
+		String originalFileName,
+		Integer admissionYearFrom,
+		Integer admissionYearTo,
+		java.time.LocalDate effectiveFrom,
+		java.time.LocalDate effectiveTo,
+		String revision,
+		String failureReason,
+		boolean retryable) {
 
 	public static DocumentSummaryResponse from(DocumentSummary document) {
 		return new DocumentSummaryResponse(
@@ -29,6 +37,7 @@ public record DocumentSummaryResponse(
 				document.status(),
 				document.chunkCount(),
 				document.sourceUrl(),
-				document.createdAt());
+				document.createdAt(), document.originalFileName(), document.admissionYearFrom(), document.admissionYearTo(),
+				document.effectiveFrom(), document.effectiveTo(), document.revision(), document.failureReason(), document.retryable());
 	}
 }

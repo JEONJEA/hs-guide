@@ -41,6 +41,51 @@ class JdbcDocumentIngestionStoreIntegrationTest extends PostgresIntegrationTestS
 	}
 
 	@Test
+	void retriesFailureWithOneConcurrentWinnerAndFencesOldWorkers() throws Exception {
+		var original = store.createProcessing(command("a".repeat(64)));
+		store.fail(original.id(), original.processingAttempt(), "EMBEDDING_UNAVAILABLE");
+		try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+			var start = new java.util.concurrent.CountDownLatch(1);
+			java.util.concurrent.Callable<RegisteredDocument> claim = () -> {
+				start.await();
+				try { return store.createProcessing(command("a".repeat(64))); }
+				catch (com.hanshin.hsu_guide.document.application.DuplicateDocumentException expected) { return null; }
+			};
+			var first = executor.submit(claim);
+			var second = executor.submit(claim);
+			start.countDown();
+			var winners = java.util.stream.Stream.of(first.get(), second.get()).filter(java.util.Objects::nonNull).toList();
+			assertThat(winners).hasSize(1);
+			var retry = winners.getFirst();
+			assertThat(retry.id()).isEqualTo(original.id());
+			assertThat(retry.processingAttempt()).isEqualTo(2);
+			assertThatThrownBy(() -> store.complete(original.id(), original.processingAttempt(), 1,
+					List.of(embeddedChunk(0, "stale", null, 1, 1, 1, 1))))
+					.isInstanceOf(IllegalStateException.class);
+			store.fail(original.id(), original.processingAttempt(), "STALE_FAILURE");
+			var ready = store.complete(retry.id(), retry.processingAttempt(), 1,
+					List.of(embeddedChunk(0, "fresh", null, 1, 1, 1, 1)));
+			assertThat(ready.status()).isEqualTo(DocumentStatus.READY);
+			assertThatThrownBy(() -> store.createProcessing(command("a".repeat(64))))
+					.isInstanceOf(com.hanshin.hsu_guide.document.application.DuplicateDocumentException.class);
+		}
+	}
+
+	@Test
+	void reclaimsOnlyExpiredProcessingAndRemovesPartialChunks() {
+		var original = store.createProcessing(command("b".repeat(64)));
+		assertThatThrownBy(() -> store.createProcessing(command("b".repeat(64))))
+				.isInstanceOf(com.hanshin.hsu_guide.document.application.DuplicateDocumentException.class);
+		insertPartialChunk(original.id());
+		jdbcTemplate.update("UPDATE documents SET processing_started_at = CURRENT_TIMESTAMP - INTERVAL '31 minutes' WHERE id = ?", original.id());
+		var retry = store.createProcessing(command("b".repeat(64)));
+		assertThat(retry.processingAttempt()).isEqualTo(2);
+		assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM document_chunks WHERE document_id = ?", Integer.class, original.id())).isZero();
+		store.fail(original.id(), original.processingAttempt(), "OLD");
+		assertThat(jdbcTemplate.queryForObject("SELECT status FROM documents WHERE id = ?", String.class, original.id())).isEqualTo("PROCESSING");
+	}
+
+	@Test
 	void creates_processing_document_in_its_own_transaction() {
 		RegisteredDocument created = store.createProcessing(command("1".repeat(64)));
 
@@ -60,7 +105,7 @@ class JdbcDocumentIngestionStoreIntegrationTest extends PostgresIntegrationTestS
 				embeddedChunk(0, "first content", "제1조 목적", 1, 1, 3, 1.0f),
 				embeddedChunk(1, "second content", null, 1, 2, 4, 2.0f));
 
-		RegisteredDocument completed = store.complete(created.id(), 2, chunks);
+		RegisteredDocument completed = store.complete(created.id(), created.processingAttempt(), 2, chunks);
 
 		assertThat(completed.status()).isEqualTo(DocumentStatus.READY);
 		assertThat(completed.pageCount()).isEqualTo(2);
@@ -100,7 +145,7 @@ class JdbcDocumentIngestionStoreIntegrationTest extends PostgresIntegrationTestS
 				embeddedChunk(0, "first content", null, 1, 1, 3, 1.0f),
 				embeddedChunk(0, "duplicate index", null, 1, 1, 3, 2.0f));
 
-		assertThatThrownBy(() -> store.complete(created.id(), 1, duplicateIndexes))
+		assertThatThrownBy(() -> store.complete(created.id(), created.processingAttempt(), 1, duplicateIndexes))
 				.isInstanceOf(RuntimeException.class);
 
 		Map<String, Object> document = jdbcTemplate.queryForMap(
@@ -119,7 +164,7 @@ class JdbcDocumentIngestionStoreIntegrationTest extends PostgresIntegrationTestS
 		RegisteredDocument created = store.createProcessing(command("4".repeat(64)));
 		insertPartialChunk(created.id());
 
-		store.fail(created.id(), "EMBEDDING_UNAVAILABLE");
+		store.fail(created.id(), created.processingAttempt(), "EMBEDDING_UNAVAILABLE");
 
 		Map<String, Object> document = jdbcTemplate.queryForMap(
 				"SELECT status, failure_reason, page_count FROM documents WHERE id = ?",
@@ -137,10 +182,10 @@ class JdbcDocumentIngestionStoreIntegrationTest extends PostgresIntegrationTestS
 	@Test
 	void does_not_transition_non_processing_document() {
 		RegisteredDocument created = store.createProcessing(command("5".repeat(64)));
-		store.complete(created.id(), 1, List.of(
+		store.complete(created.id(), created.processingAttempt(), 1, List.of(
 				embeddedChunk(0, "ready content", null, 1, 1, 2, 1.0f)));
 
-		store.fail(created.id(), "SHOULD_NOT_APPLY");
+		store.fail(created.id(), created.processingAttempt(), "SHOULD_NOT_APPLY");
 
 		Map<String, Object> document = jdbcTemplate.queryForMap(
 				"SELECT status, failure_reason, page_count FROM documents WHERE id = ?",

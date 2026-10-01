@@ -1,7 +1,7 @@
 # Specification: HSU Guide MVP
 
 - 상태: Draft
-- 최종 수정일: 2026-09-30
+- 최종 수정일: 2026-10-01
 - 상위 의도: [INTENT.md](./INTENT.md)
 - 구현 계획: [PLAN.md](./PLAN.md)
 
@@ -205,7 +205,7 @@ MVP 기본 계약은 등록 요청 안에서 extraction, chunking, embedding과 
 주요 오류:
 
 - `400`: metadata 형식 오류, 파싱 불가능한 PDF
-- `409`: 동일 hash의 문서가 이미 존재
+- `409`: 동일 hash의 문서가 READY 또는 30분 이내 PROCESSING
 - `413`: 파일 크기 제한 초과
 - `422`: 텍스트를 유효하게 추출하지 못함
 - `502/503`: OpenAI 또는 저장소 장애로 등록 완료 불가
@@ -216,7 +216,9 @@ MVP 기본 계약은 등록 요청 안에서 extraction, chunking, embedding과 
 GET /api/documents
 ```
 
-기본 정렬은 최신 등록순이며 원본 파일 전체나 embedding은 반환하지 않는다.
+기본 정렬은 최신 등록순이며 원본 파일 전체나 embedding은 반환하지 않는다. 목록에는 안전하게 정규화한 `originalFileName`, `admissionYearFrom/To`, `effectiveFrom/To`, `revision`, 실패 코드 `failureReason`, `retryable`도 반환한다.
+
+`POST /api/documents/{id}/retry`는 multipart `file`만 받아 기존 metadata로 동기 재처리한다. 원본과 hash가 다르면 400, ID가 없으면 404, READY 또는 30분 이내 PROCESSING이면 409다. FAILED 또는 30분을 넘긴 PROCESSING만 같은 ID로 다시 처리한다. DB에서 처리 시도 번호를 원자적으로 증가시키며, 완료·실패 갱신은 해당 시도 소유자에게만 허용한다. 서버에 원본 PDF를 보관하지 않아 파일 재첨부가 필요하다.
 
 ```json
 [
@@ -331,23 +333,23 @@ Content-Type: application/json
   "clarification": {
     "originalQuestion": "컴공 졸업요건 알려줘",
     "missingFields": ["admissionYear"],
-    "resolvedFilters": { "department": "컴퓨터공학부", "documentTypes": ["GRADUATION_REQUIREMENTS"] }
+    "resolvedFilters": { "department": "컴퓨터공학부", "documentTypes": [] }
   }
 }
 ```
 
-- 서버는 `originalQuestion`과 `resolvedFilters`로 이전 조건을 다시 해석하고, 새 입력에서 해석한 조건으로 빈 값을 채운다. 새 입력에 있는 값이 이전 값보다 우선하므로 학생이 학과나 학번을 정정할 수 있다.
-- 검색 embedding과 답변 생성에는 `originalQuestion`과 새 입력을 줄바꿈으로 이어 붙인 문장을 쓴다.
+- 서버는 저장된 `resolvedFilters`를 이전 조건으로 사용하고 새 입력의 조건으로 채우거나 정정한다. 원래 질문의 오래된 학과를 다시 대조해 정정된 조건을 거부하지 않는다. `resolvedFilters`가 생략된 이전 형식 요청만 원래 질문에서 조건을 복구한다.
+- 검색 embedding에는 `originalQuestion`과 새 입력을 줄바꿈으로 이어 붙인 문장을 쓴다. 답변 생성에는 같은 문장과 최종 `resolvedCriteria`를 별도로 전달하며, 중간 턴에서 확정한 학과·학번과 명시 filters도 모델이 확인한다.
 - 조건이 여전히 부족하면 다시 `NEEDS_CLARIFICATION`을 반환하되 `originalQuestion`은 처음 질문을 유지한다.
 - 새 입력에서 학과·입학 연도·학년도가 하나도 해석되지 않으면(예: "아니 그냥 휴학은 몇 학기까지 돼?") 이전 질문을 잇지 않고 새 질문으로 처리한다.
-- `clarification`은 클라이언트가 보낸 값이므로 명시 `filters`와 같은 수준으로 검증한다. `originalQuestion`이 비어 있으면 `400`, `resolvedFilters`와 `originalQuestion`이 서로 충돌하면 `QUERY_FILTER_CONFLICT`(400)다.
+- `clarification`은 클라이언트가 보낸 값이므로 명시 `filters`와 같은 수준으로 검증한다. `originalQuestion`이 비어 있으면 `400`이다. 새 질문과 같은 요청의 명시 filters가 충돌하면 `QUERY_FILTER_CONFLICT`(400)지만, 이전 질문과 이후 정정은 허용한다.
 
 ## 7. Retrieval 계약
 
 ### 7.1 검색 입력 우선순위
 
 1. API 요청의 명시적 `filters`
-2. 질문에 명시된 학과, 학번·입학년도, 학년도. 질문 속 문서 유형 키워드는 졸업요건(`졸업요건`, `졸업학점`)만 필터로 쓴다.
+2. 질문에 명시된 학과, 학번·입학년도, 학년도. 자동 문서 유형 필터는 졸업+학점 또는 전공학점 표현에 한정한다. 일반 졸업요건 및 부전공·다전공·융합전공·마이크로전공·논문·인증·시험·봉사·증명·신청·장학 주제는 학점표로 제한하지 않는다.
 3. 전교 공통 문서처럼 조건 없이 적용 가능한 문서
 
 장학금, 복수전공, 규정처럼 여러 유형의 문서에 답이 있는 주제어를 문서 유형 필터로 바꾸면 정답 문서가 검색 대상에서 빠진다. 평가 기준선에서 이 때문에 답할 수 있는 질문 3개가 거부됐다. 명시적 `filters.documentTypes`는 계속 필터로 적용한다.
@@ -476,7 +478,7 @@ Context는 다음처럼 경계를 명확히 한다.
 
 - 전체 응답 latency
 - embedding, vector search, LLM 단계별 latency
-- input/output token 사용량을 공급자가 제공하는 범위에서 기록
+- input/output token 사용량을 공급자가 제공하는 범위에서 기록. 평가 JSON의 `generation.metrics`에 embedding/search/generation 시간과 생성 input/output token을 남기고, 보고서는 기록된 생성 token만 합산한다. embedding token 및 공급자 오류·출력 파싱 실패까지 포함한 전체 청구량은 아니다.
 - 성공·근거 부족·오류 비율
 
 ### 9.5 MVP 품질 게이트
@@ -576,3 +578,9 @@ MVP 화면은 두 흐름만 제공한다.
 
 `INTENT.md`의 열린 질문 중 모델, chunk 크기, threshold, 비동기 ingestion, hybrid search에 관한 결정은 작은 실험과 evaluation 결과를 근거로 이 문서에 반영한다. 외부 API 응답 형태나 핵심 endpoint를 바꾸는 결정은 코드보다 먼저 이 명세를 갱신한다.
 
+
+## 13. 2026-10-01 보완 계약
+
+- 가이드북의 검토된 공통 구간과 학번별 구간은 [GUIDE_SCOPE_REVIEW.md](GUIDE_SCOPE_REVIEW.md)에 따라 분리한다. 문서 수준 범위를 비우고 chunk별 범위를 적용하며 V5로 기존 metadata도 갱신한다.
+- 평가 데이터는 회귀 45문항과 별도 홀드아웃 10문항으로 분리한다. `followUpAnswers`는 여러 후속 턴을 순서대로 진행하며 `followUpAnswer`와 동시에 쓸 수 없다.
+- `expectedFacts`는 문장 안의 대상·항목·범위 패턴과 정확한 값·단위를 검사한다. 숫자 부분 문자열 및 일부 부정문 오탐을 줄이는 보조 검사이며 의미적 함의나 모든 예외를 증명하지 않는다. 실제 답변과 인용 원문을 수동 비교한다.

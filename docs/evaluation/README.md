@@ -10,7 +10,7 @@
 Set-Location backend
 $env:GRADLE_USER_HOME = Join-Path (Resolve-Path ..) '.gradle-local'
 
-# 조건 해석 + 질문 embedding + pgvector 검색만 측정 (LLM 호출 없음)
+# 조건 해석 + 질문 embedding + pgvector 검색 (OpenAI embedding 호출)
 .\gradlew.bat ragEvaluation
 
 # 검색 지표 + ChatService 전체 흐름(LLM 포함)
@@ -25,7 +25,7 @@ $env:GRADLE_USER_HOME = Join-Path (Resolve-Path ..) '.gradle-local'
 
 결과는 `results/<실행시각>-<mode>.json`(전체 원자료)과 `.md`(사람이 읽는 요약)로 저장된다. 두 파일에는 커밋 해시, 데이터셋 sha256, 모델, embedding 차원, Top-K, 최소 점수, chunking 설정과 등록 문서 목록이 함께 기록된다.
 
-`full` 모드는 문항마다 chat model을 한 번 호출한다(43문항 기준 약 5분). 생성 결과는 실행마다 달라질 수 있으므로 모델이나 prompt를 비교할 때는 같은 데이터셋으로 여러 번 실행해 비교한다.
+`full` 모드는 조건이 충분하고 검색 근거가 있는 문항에서 chat model을 호출한다. 기본 회귀 데이터는 45문항이며, 별도 홀드아웃은 10문항이다. 생성 결과는 실행마다 달라질 수 있으므로 모델이나 prompt를 비교할 때는 같은 데이터셋으로 여러 번 실행해 비교한다.
 
 ## 데이터셋
 
@@ -98,7 +98,7 @@ $env:GRADLE_USER_HOME = Join-Path (Resolve-Path ..) '.gradle-local'
 - 1차 수정: [full](results/20260930-214436-full.md). `heading-paragraph-v2`. 추출·필터·졸업학점 표 수정.
 - 판독성·모집요강: [full](results/20260930-223932-full.md). `heading-paragraph-v3`. 다전공 길잡이 제외, 2026 정시 모집요강 추가, 등록 시 판독성 검사, 날짜 줄 heading 오인식 수정.
 - 조건 정규화: [full](results/20260930-230205-full.md). 두 자리 학번과 학과 별칭 해석. 줄임말 문항 4개 추가(40문항). 재색인 없음.
-- 현재: [full](results/20260930-234002-full.md). 추가 질문 후속 흐름(`clarification` 왕복). 두 턴 문항 3개 추가(43문항).
+- 당시 기준선: [full](results/20260930-234002-full.md). 추가 질문 후속 흐름(`clarification` 왕복). 두 턴 문항 3개 추가(43문항).
 - 공통 설정: `gpt-5-mini`, `text-embedding-3-small`(1536), Top-K 5, 최소 점수 0.0.
 - 문서와 문항이 바뀌었으므로 열 사이 비교는 추세만 본다. 판독성·모집요강 열에서 핵심어 충족률이 낮아진 것은 새로 추가한 모집요강 문항(`admission-practical-exam-venue`) 때문이다.
 
@@ -197,4 +197,32 @@ chunking 규칙이 바뀌어 알고리즘 버전을 `heading-paragraph-v2`로 �
 
 - Token 사용량은 아직 수집하지 않는다(PLAN Phase 10).
 - 생성 결과는 실행마다 달라진다. 수정 후 결과는 두 번 실행해 확인했다.
-- 문항 43개는 SPEC의 시작 규모(20~30개)를 넘는다. 유형별 문항 수가 적어 문항 하나에 비율이 크게 움직인다.
+- 회귀 45문항과 홀드아웃 10문항은 SPEC의 시작 규모(20~30개)를 넘는다. 유형별 문항 수가 적어 문항 하나에 비율이 크게 움직인다.
+
+## 2026-10-01 보완 및 재평가 상태
+
+수정 전 비교 기준은 [45문항 보고서](results/20261001-002356-full.md)다. 사용자 승인 후 수정된 코드로 [회귀 45문항](results/20261001-102206-full.md)과 [별도 검증 10문항](results/20261001-102421-full.md)을 실행했다. 조건 해석은 모두 일치했지만 기대 상태는 50/55이며, 별도로 내용 오답도 발견했다. [원문 대조 기록](20261001-manual-review.md)에 검색 회귀와 다음 수정 순서를 정리했다. 자동 게이트 통과는 답변 의미 정확도 통과가 아니다.
+
+홀드아웃은 `backend/src/evaluation/resources/hsu-rag-holdout.yaml`에 별도로 고정했다. 학과 정정 3턴, 중간 학번 보존, 명시 filters, 띄어쓰기 없는 부전공, 이전 학번 공통 안내, 미등록 학번, 잘못된 전제를 포함한다.
+
+```powershell
+.\gradlew.bat ragEvaluation -Pmode=full '-Pdataset=src/evaluation/resources/hsu-rag-holdout.yaml'
+```
+
+`followUpAnswers: ["아니 사복이요", "23학번"]`으로 여러 턴을 표현한다. `expectedFacts` 예시는 다음과 같다.
+
+```yaml
+expectedFacts:
+  - label: "컴퓨터공학부 단일전공 72"
+    subjectPattern: "컴퓨터공학부|컴공"
+    attributePattern: "단일전공"
+    scopePattern: "2021|21학번"
+    value: "72"
+    unit: "학점"
+```
+
+설정한 패턴들이 같은 문장에 나타나고 값·단위가 일치해야 한다. 숫자 경계, 일부 직접 부정문과 `forbiddenPatterns`도 검사한다. 표현이 다른 정답을 실패 처리할 수 있고 모든 부정·예외·관계를 이해하지 못하므로 의미 정확도로 부르지 않는다. 페이지 겹침·출처 존재·핵심어 포함과 분리해 보고하고 실패 답변은 원문과 비교한다. 복수전공/부전공 신청 시기 혼동은 [범위 검토 기록](../GUIDE_SCOPE_REVIEW.md)을 기준으로 수동 확인한다.
+
+보고서에는 사실 검사 결과, 단계별 지연과 공급자가 반환한 생성 input/output token을 남긴다. token 합계는 기록된 생성 응답만의 합이며 embedding이나 실패한 호출의 청구량까지 포함하지 않는다. 회귀 데이터의 일반 졸업요건 문항 `expectedCriteria.documentTypes`는 안내 문서도 허용하는 계약에 맞춰 비웠으며 질문과 정답 페이지는 유지했다.
+
+실제 평가에는 평가 질문과 조건을 OpenAI embedding API에 보내고, 답변 생성에는 질문·조건 및 검색한 공식 PDF 본문 일부와 출처를 OpenAI chat API에 보낸다. 실제 학생 대화나 저장소 소스코드는 평가 입력이 아니다. API 사용 요금이 발생한다.

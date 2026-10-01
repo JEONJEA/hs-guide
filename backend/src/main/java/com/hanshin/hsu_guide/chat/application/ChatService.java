@@ -65,28 +65,34 @@ public final class ChatService {
 			return insufficient(retrieval.topK(), 0);
 		}
 
-		GroundedContext context = GroundedContext.from(retrieval.chunks());
+		GroundedContext context = GroundedContext.from(retrieval.chunks(), prepared.criteria());
 		AnswerDraft draft;
+		GeneratedAnswer generated;
 		try {
-			draft = answerGenerator.generate(prepared.searchQuestion(), context);
+			generated = answerGenerator.generateMeasured(prepared.searchQuestion(), context);
+			draft = generated.draft();
 		}
 		catch (InvalidAnswerDraftException exception) {
 			return insufficient(retrieval.topK(), retrieval.chunks().size());
 		}
+		ChatMetrics metrics = new ChatMetrics(retrieval.embeddingMillis(), retrieval.searchMillis(),
+				generated.millis(), generated.inputTokens(), generated.outputTokens());
 		if (draft == null || draft.decision() == AnswerDecision.INSUFFICIENT_EVIDENCE) {
-			return insufficient(retrieval.topK(), retrieval.chunks().size());
+			return new ChatOutcome(INSUFFICIENT_ANSWER, ChatStatus.INSUFFICIENT_EVIDENCE, List.of(),
+					new RetrievalSummary(retrieval.topK(), retrieval.chunks().size()), null, metrics);
 		}
 
 		CitationValidation validation = citationValidator.validateAnswered(draft, context);
 		if (!validation.valid()) {
-			return insufficient(retrieval.topK(), retrieval.chunks().size());
+			return new ChatOutcome(INSUFFICIENT_ANSWER, ChatStatus.INSUFFICIENT_EVIDENCE, List.of(),
+					new RetrievalSummary(retrieval.topK(), retrieval.chunks().size()), null, metrics);
 		}
 
 		return new ChatOutcome(
 				validation.answer(),
 				ChatStatus.ANSWERED,
 				toAnswerSources(validation.citedSources()),
-				new RetrievalSummary(retrieval.topK(), retrieval.chunks().size()));
+				new RetrievalSummary(retrieval.topK(), retrieval.chunks().size()), null, metrics);
 	}
 
 	/**
@@ -100,7 +106,10 @@ public final class ChatService {
 		String searchQuestion = question;
 		String originalQuestion = question;
 		if (followUp != null && statesCondition(stated)) {
-			QueryCriteria previous = filterResolver.resolve(followUp.originalQuestion(), followUp.resolvedFilters());
+			// Previously resolved conditions may deliberately contradict the original question after a correction.
+			QueryCriteria previous = followUp.resolvedFilters() == null
+					? filterResolver.resolve(followUp.originalQuestion(), QueryFilters.empty())
+					: filterResolver.resolve("후속 질문", followUp.resolvedFilters());
 			criteria = merge(previous, stated);
 			searchQuestion = followUp.originalQuestion() + "\n" + question;
 			originalQuestion = followUp.originalQuestion();
@@ -110,7 +119,7 @@ public final class ChatService {
 				searchQuestion,
 				originalQuestion,
 				criteria,
-				clarificationPolicy.clarificationFor(criteria).orElse(null));
+				clarificationPolicy.clarificationFor(originalQuestion, criteria).orElse(null));
 	}
 
 	private boolean statesCondition(QueryCriteria criteria) {

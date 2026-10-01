@@ -73,14 +73,24 @@ public record CaseResult(
 			List<String> missingKeywords,
 			List<String> forbiddenPhrasesFound,
 			long latencyMillis,
-			String error) {
+			String error,
+			List<FactCheck> factChecks,
+			com.hanshin.hsu_guide.chat.application.ChatMetrics metrics) {
+
+		public GenerationResult(OutcomeStatus status, boolean statusCorrect, String answer, List<AnswerSourceResult> sources,
+				List<String> missingKeywords, List<String> forbiddenPhrasesFound, long latencyMillis, String error) {
+			this(status, statusCorrect, answer, sources, missingKeywords, forbiddenPhrasesFound, latencyMillis, error, List.of(), null);
+		}
 
 		public GenerationResult {
+			factChecks = factChecks == null ? List.of() : List.copyOf(factChecks);
 			sources = sources == null ? List.of() : List.copyOf(sources);
 			missingKeywords = missingKeywords == null ? List.of() : List.copyOf(missingKeywords);
 			forbiddenPhrasesFound = forbiddenPhrasesFound == null ? List.of() : List.copyOf(forbiddenPhrasesFound);
 		}
 	}
+
+	public record FactCheck(String label, boolean passed) {}
 
 	/**
 	 * A source returned by the chat API. {@code exists} checks that the document and page range are

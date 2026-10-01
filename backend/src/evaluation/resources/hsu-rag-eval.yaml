@@ -208,7 +208,7 @@ cases:
   - id: grad-religion-2019
     category: VERSION_CONFLICT
     question: "2019학번 종교문화학 졸업요건 알려줘"
-    expectedCriteria: { department: "종교문화학", admissionYear: 2019, documentTypes: [GRADUATION_REQUIREMENTS] }
+    expectedCriteria: { department: "종교문화학", admissionYear: 2019 }
     expectedStatus: ANSWERED
     expectedSources:
       - { document: "학부·전공별 최소 전공 이수학점 현황(2019~2022학번)", pages: [1] }
@@ -229,7 +229,7 @@ cases:
   - id: clarify-grad-missing-year
     category: CLARIFICATION
     question: "컴퓨터공학부 졸업요건 알려줘"
-    expectedCriteria: { department: "컴퓨터공학부", documentTypes: [GRADUATION_REQUIREMENTS] }
+    expectedCriteria: { department: "컴퓨터공학부" }
     expectedStatus: NEEDS_CLARIFICATION
 
   - id: clarify-grad-missing-all
@@ -242,7 +242,7 @@ cases:
     category: CLARIFICATION
     question: "컴퓨터공학부 졸업요건 알려줘"
     followUpAnswer: "21학번이요"
-    expectedCriteria: { department: "컴퓨터공학부", admissionYear: 2021, documentTypes: [GRADUATION_REQUIREMENTS] }
+    expectedCriteria: { department: "컴퓨터공학부", admissionYear: 2021 }
     expectedStatus: ANSWERED
     expectedSources:
       - { document: "학부·전공별 최소 전공 이수학점 현황(2019~2022학번)", pages: [3] }
@@ -281,7 +281,7 @@ cases:
   - id: abbreviation-cs-21
     category: ABBREVIATION
     question: "21학번 컴공 졸업요건 뭐야?"
-    expectedCriteria: { department: "컴퓨터공학부", admissionYear: 2021, documentTypes: [GRADUATION_REQUIREMENTS] }
+    expectedCriteria: { department: "컴퓨터공학부", admissionYear: 2021 }
     expectedStatus: ANSWERED
     expectedSources:
       - { document: "학부·전공별 최소 전공 이수학점 현황(2019~2022학번)", pages: [3] }
@@ -290,7 +290,7 @@ cases:
   - id: abbreviation-social-welfare-23
     category: ABBREVIATION
     question: "23학번 사복 졸업요건 알려줘"
-    expectedCriteria: { department: "사회복지학", admissionYear: 2023, documentTypes: [GRADUATION_REQUIREMENTS] }
+    expectedCriteria: { department: "사회복지학", admissionYear: 2023 }
     expectedStatus: ANSWERED
     expectedSources:
       - { document: "계열·전공별 최소 전공 이수학점 현황(2023~2025학번)", pages: [1] }
@@ -340,7 +340,7 @@ cases:
     category: FILTER
     question: "컴퓨터공학부 21학번 졸업요건 알려줘"
     filters: { department: "컴공" }
-    expectedCriteria: { department: "컴퓨터공학부", admissionYear: 2021, documentTypes: [GRADUATION_REQUIREMENTS] }
+    expectedCriteria: { department: "컴퓨터공학부", admissionYear: 2021 }
     expectedStatus: ANSWERED
     expectedSources:
       - { document: "학부·전공별 최소 전공 이수학점 현황(2019~2022학번)", pages: [3] }

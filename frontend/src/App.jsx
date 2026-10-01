@@ -324,6 +324,7 @@ export default function App() {
 
   return (
     <main className="site-shell">
+      <a className="document-manager-link" href="/documents">문서 관리</a>
       <h1 className="sr-only">한신대학교 홈페이지 학사안내 챗봇</h1>
       <img
         className="homepage-capture"

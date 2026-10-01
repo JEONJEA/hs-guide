@@ -1,6 +1,7 @@
 package com.hanshin.hsu_guide.document.infrastructure;
 
 import com.hanshin.hsu_guide.document.domain.DocumentCreateCommand;
+import com.hanshin.hsu_guide.document.application.DuplicateDocumentException;
 import com.hanshin.hsu_guide.document.domain.DocumentRepository;
 import com.hanshin.hsu_guide.document.domain.DocumentStatus;
 import com.hanshin.hsu_guide.document.domain.DocumentSummary;
@@ -29,12 +30,26 @@ public class JdbcDocumentRepository implements DocumentRepository, DocumentInges
 			    academic_year, admission_year_from, admission_year_to,
 			    effective_from, effective_to, revision, source_url, file_hash, status
 			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROCESSING')
-			RETURNING id, title, status, page_count, created_at
+			ON CONFLICT (file_hash) DO UPDATE SET
+			    title = EXCLUDED.title, original_file_name = EXCLUDED.original_file_name,
+			    document_type = EXCLUDED.document_type, category = EXCLUDED.category,
+			    department = EXCLUDED.department, academic_year = EXCLUDED.academic_year,
+			    admission_year_from = EXCLUDED.admission_year_from, admission_year_to = EXCLUDED.admission_year_to,
+			    effective_from = EXCLUDED.effective_from, effective_to = EXCLUDED.effective_to,
+			    revision = EXCLUDED.revision, source_url = EXCLUDED.source_url,
+			    status = 'PROCESSING', failure_reason = NULL, page_count = NULL,
+			    processing_attempt = documents.processing_attempt + 1, processing_started_at = CURRENT_TIMESTAMP
+			WHERE documents.status = 'FAILED'
+			   OR (documents.status = 'PROCESSING' AND documents.processing_started_at < CURRENT_TIMESTAMP - INTERVAL '30 minutes')
+			RETURNING id, title, status, page_count, created_at, processing_attempt
 			""";
 
 	private static final String SELECT_SUMMARIES = """
 			SELECT d.id, d.title, d.document_type, d.category, d.department,
 			       d.academic_year, d.status, d.source_url, d.created_at,
+			       d.original_file_name, d.admission_year_from, d.admission_year_to, d.effective_from, d.effective_to,
+			       d.revision, d.failure_reason,
+			       (d.status = 'FAILED' OR (d.status = 'PROCESSING' AND d.processing_started_at < CURRENT_TIMESTAMP - INTERVAL '30 minutes')) AS retryable,
 			       (SELECT count(*) FROM document_chunks dc WHERE dc.document_id = d.id) AS chunk_count
 			FROM documents d
 			ORDER BY d.created_at DESC, d.id DESC
@@ -66,7 +81,7 @@ public class JdbcDocumentRepository implements DocumentRepository, DocumentInges
 	@Override
 	@Transactional(propagation = Propagation.REQUIRES_NEW)
 	public RegisteredDocument createProcessing(DocumentCreateCommand command) {
-		return jdbcTemplate.queryForObject(
+		List<RegisteredDocument> claimed = jdbcTemplate.query(
 				INSERT_DOCUMENT,
 				(rs, rowNum) -> new RegisteredDocument(
 						rs.getLong("id"),
@@ -74,7 +89,8 @@ public class JdbcDocumentRepository implements DocumentRepository, DocumentInges
 						DocumentStatus.valueOf(rs.getString("status")),
 						(Integer) rs.getObject("page_count"),
 						0,
-						rs.getObject("created_at", java.time.OffsetDateTime.class)),
+						rs.getObject("created_at", java.time.OffsetDateTime.class),
+						rs.getLong("processing_attempt")),
 				command.title(),
 				command.originalFileName(),
 				command.documentType().name(),
@@ -88,18 +104,39 @@ public class JdbcDocumentRepository implements DocumentRepository, DocumentInges
 				command.revision(),
 				command.sourceUrl(),
 				command.fileHash());
+		if (claimed.isEmpty()) {
+			throw new DuplicateDocumentException();
+		}
+		RegisteredDocument document = claimed.getFirst();
+		jdbcTemplate.update("DELETE FROM document_chunks WHERE document_id = ?", document.id());
+		return document;
+	}
+
+	@Override
+	public boolean matchesFileHash(long documentId, String fileHash) {
+		return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+				"SELECT EXISTS (SELECT 1 FROM documents WHERE id = ? AND file_hash = ?)", Boolean.class, documentId, fileHash));
 	}
 
 	@Override
 	@Transactional(propagation = Propagation.REQUIRES_NEW)
 	public RegisteredDocument complete(
 			long documentId,
+			long attempt,
 			int pageCount,
 			List<EmbeddedDocumentChunk> chunks) {
 		if (pageCount < 1 || chunks == null || chunks.isEmpty()) {
 			throw new IllegalArgumentException("A completed document needs pages and chunks.");
 		}
 
+		// Hold the row lock until chunks and READY commit, fencing out expired workers and concurrent retries.
+		List<Long> owned = jdbcTemplate.queryForList("""
+				SELECT id FROM documents WHERE id = ? AND processing_attempt = ? AND status = 'PROCESSING'
+				AND processing_started_at >= CURRENT_TIMESTAMP - INTERVAL '30 minutes' FOR UPDATE
+				""", Long.class, documentId, attempt);
+		if (owned.isEmpty()) {
+			throw new IllegalStateException("Document processing attempt has expired or been replaced.");
+		}
 		jdbcTemplate.batchUpdate(
 				INSERT_CHUNK,
 				chunks,
@@ -127,7 +164,7 @@ public class JdbcDocumentRepository implements DocumentRepository, DocumentInges
 		}
 
 		return jdbcTemplate.queryForObject("""
-				SELECT id, title, status, page_count, created_at
+				SELECT id, title, status, page_count, created_at, processing_attempt
 				FROM documents
 				WHERE id = ?
 				""",
@@ -137,18 +174,19 @@ public class JdbcDocumentRepository implements DocumentRepository, DocumentInges
 						DocumentStatus.valueOf(rs.getString("status")),
 						(Integer) rs.getObject("page_count"),
 						chunks.size(),
-						rs.getObject("created_at", java.time.OffsetDateTime.class)),
+						rs.getObject("created_at", java.time.OffsetDateTime.class),
+						rs.getLong("processing_attempt")),
 				documentId);
 	}
 
 	@Override
 	@Transactional(propagation = Propagation.REQUIRES_NEW)
-	public void fail(long documentId, String failureReason) {
+	public void fail(long documentId, long attempt, String failureReason) {
 		int updated = jdbcTemplate.update("""
 				UPDATE documents
 				SET status = 'FAILED', failure_reason = ?, page_count = NULL
-				WHERE id = ? AND status = 'PROCESSING'
-				""", failureReason, documentId);
+				WHERE id = ? AND status = 'PROCESSING' AND processing_attempt = ?
+				""", failureReason, documentId, attempt);
 		if (updated == 1) {
 			jdbcTemplate.update("DELETE FROM document_chunks WHERE document_id = ?", documentId);
 		}
@@ -168,7 +206,11 @@ public class JdbcDocumentRepository implements DocumentRepository, DocumentInges
 						DocumentStatus.valueOf(rs.getString("status")),
 						rs.getLong("chunk_count"),
 						rs.getString("source_url"),
-						rs.getObject("created_at", java.time.OffsetDateTime.class)));
+						rs.getObject("created_at", java.time.OffsetDateTime.class),
+						rs.getString("original_file_name"), rs.getObject("admission_year_from", Integer.class),
+						rs.getObject("admission_year_to", Integer.class), rs.getObject("effective_from", java.time.LocalDate.class),
+						rs.getObject("effective_to", java.time.LocalDate.class), rs.getString("revision"),
+						rs.getString("failure_reason"), rs.getBoolean("retryable")));
 	}
 
 	private String serializeMetadata(ChunkMetadata metadata, String algorithmVersion) {

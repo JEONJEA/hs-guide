@@ -22,6 +22,8 @@ public final class GroundedAnswerPromptBuilder {
 			6. sourceId를 새로 만들거나 sources에 없는 sourceId를 인용하지 마세요.
 			7. 문서에 없는 URL, 문서명이나 페이지 번호를 답변 본문에 만들어 내지 마세요.
 			8. sourceId는 citedSourceIds에만 넣고, 답변 본문에는 sourceId를 쓰지 마세요.
+			9. resolvedCriteria는 후속 정정을 반영한 최종 적용 조건입니다. 질문의 과거 학과·학번과 다르면 이 조건을 우선하세요.
+			10. 문서의 적용 학번·예외 조건을 확인하세요. 특정 학번 전용 조항을 다른 학번에 적용하거나, 학점표만으로 졸업요건 전체를 충족한다고 단정하지 마세요.
 			""";
 
 	private final ObjectMapper objectMapper;
@@ -33,6 +35,7 @@ public final class GroundedAnswerPromptBuilder {
 	public AnswerPrompt build(String question, GroundedContext context) {
 		Map<String, Object> payload = new LinkedHashMap<>();
 		payload.put("question", question);
+		payload.put("resolvedCriteria", context.criteria());
 		payload.put("sources", context.sources().stream().map(this::sourcePayload).toList());
 		try {
 			return new AnswerPrompt(SYSTEM_MESSAGE, objectMapper.writeValueAsString(payload));
