@@ -149,10 +149,10 @@ $env:GRADLE_USER_HOME = Join-Path (Resolve-Path ..) '.gradle-local'
 ```powershell
 Set-Location frontend
 npm install
-npm run dev -- --host 127.0.0.1
+npm run dev
 ```
 
-`http://127.0.0.1:5173`에서 우측 하단 버튼으로 챗봇을 엽니다. `vite 127.0.0.1`처럼 `--host` 없이 주소를 넘기면 루트 폴더로 해석되어 모든 요청이 404가 됩니다.
+`http://127.0.0.1:5173`에서 우측 하단 버튼으로 챗봇을 엽니다. 호스트는 `package.json`의 `dev` 스크립트에 들어 있습니다. PowerShell에서 `npm run dev -- --host ...`처럼 인자를 넘기면 `--`가 전달되지 않아 `vite 127.0.0.1`(루트 폴더로 해석)로 실행되고 모든 요청이 404가 되므로 그렇게 실행하지 않습니다.
 
 - 답변 요청은 최대 60초 기다리며, 15초가 넘으면 오래 걸린다는 안내를 표시합니다.
 - 오류는 시간 초과, 연결 오류, 질문 처리 불가(400), 서비스 일시 중단(503)으로 구분해 표시하고, 일시적 오류에는 다시 시도 버튼을 둡니다.

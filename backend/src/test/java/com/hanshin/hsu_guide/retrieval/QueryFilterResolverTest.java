@@ -80,6 +80,28 @@ class QueryFilterResolverTest {
 	}
 
 	@Test
+	void recognizesGraduationCreditQuestionsWithoutTheWordGraduationRequirements() {
+		for (String question : List.of(
+				"23학번 소프트웨어 졸업하려면 이수학점이 몇이야",
+				"졸업 요건 알려줘",
+				"졸업하려면 몇 학점 들어야 돼?",
+				"복수전공하면 전공학점 몇 학점이야?")) {
+			assertThat(resolver.resolve(question, QueryFilters.empty()).documentTypes())
+					.as(question)
+					.containsExactly(DocumentType.GRADUATION_REQUIREMENTS);
+		}
+		for (String question : List.of(
+				"졸업예정증명서는 언제부터 발급돼?",
+				"졸업논문은 언제 이수해?",
+				"부전공 이수학점은 몇 학점이야?",
+				"수강신청 최대 학점은?")) {
+			assertThat(resolver.resolve(question, QueryFilters.empty()).documentTypes())
+					.as(question)
+					.isEmpty();
+		}
+	}
+
+	@Test
 	void doesNotTurnTopicKeywordsOtherThanGraduationIntoDocumentTypeFilters() {
 		for (String question : List.of(
 				"리스타트장학금은 누가 받을 수 있어?",

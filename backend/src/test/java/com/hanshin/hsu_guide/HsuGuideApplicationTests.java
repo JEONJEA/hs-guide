@@ -68,6 +68,10 @@ class HsuGuideApplicationTests extends PostgresIntegrationTestSupport {
 		assertThat(criteria.admissionYear()).isEqualTo(2021);
 		assertThat(resolver.resolve("24학번 AI SW 졸업학점", QueryFilters.empty()).department()).isEqualTo("AI·SW계열");
 		assertThat(resolver.resolve("사복 23학번 졸업요건", QueryFilters.empty()).department()).isEqualTo("사회복지학");
+		assertThat(resolver.resolve("23학번 소프트웨어 졸업하려면 이수학점이 몇이야", QueryFilters.empty()).department())
+				.isEqualTo("AI·SW계열");
+		assertThat(resolver.resolve("21학번 소프트웨어융합학부 졸업학점", QueryFilters.empty()).department())
+				.isEqualTo("소프트웨어융합학부");
 	}
 
 }

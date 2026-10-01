@@ -310,12 +310,31 @@ cases:
   - id: abbreviation-cs-20-without-keyword
     category: ABBREVIATION
     question: "컴공과 20년도 입학생인데 졸업하려면 전공 몇 학점 들어야 돼?"
-    expectedCriteria: { department: "컴퓨터공학부", admissionYear: 2020 }
+    expectedCriteria: { department: "컴퓨터공학부", admissionYear: 2020, documentTypes: [GRADUATION_REQUIREMENTS] }
     expectedStatus: ANSWERED
     expectedSources:
       - { document: "학부·전공별 최소 전공 이수학점 현황(2019~2022학번)", pages: [2] }
     expectedKeywords: ["72"]
-    notes: "'졸업요건' 키워드가 없어 문서 유형 필터 없이 chunk 단위 입학년도 필터로 2020학번 표(p2)를 찾아야 한다."
+    notes: "'졸업요건'이라는 단어 없이 '졸업하려면 … 학점'으로 묻는다. 졸업요건 질문으로 인식해 2020학번 표(p2)를 찾아야 한다."
+
+  - id: software-track-23-credit-question
+    category: ABBREVIATION
+    question: "23학번 소프트웨어 졸업하려면 이수학점이 몇이야"
+    expectedCriteria: { department: "AI·SW계열", admissionYear: 2023, documentTypes: [GRADUATION_REQUIREMENTS] }
+    expectedStatus: ANSWERED
+    expectedSources:
+      - { document: "계열·전공별 최소 전공 이수학점 현황(2023~2025학번)", pages: [1] }
+    expectedKeywords: ["130"]
+    notes: "사용자 제보. '졸업요건' 대신 '졸업하려면 이수학점'으로 묻고, 소프트웨어는 2023학번부터 AI·SW계열의 트랙이다."
+
+  - id: software-convergence-21
+    category: ABBREVIATION
+    question: "21학번 소프트웨어융합학부 졸업학점 알려줘"
+    expectedCriteria: { department: "소프트웨어융합학부", admissionYear: 2021, documentTypes: [GRADUATION_REQUIREMENTS] }
+    expectedStatus: ANSWERED
+    expectedSources:
+      - { document: "학부·전공별 최소 전공 이수학점 현황(2019~2022학번)", pages: [3] }
+    expectedKeywords: ["72"]
 
   - id: abbreviation-explicit-filter-alias
     category: FILTER

@@ -23,8 +23,13 @@ public final class QueryFilterResolver {
 	// admission-year tables must not be mixed with other documents. Other topics ("장학금", "복수전공",
 	// "규정", ...) are answered by several document types, so filtering on them hid valid answers in the
 	// evaluation baseline (docs/evaluation/README.md). Explicit filters.documentTypes still filter.
-	private static final List<DocumentTypeKeyword> DOCUMENT_TYPE_KEYWORDS = List.of(
-			new DocumentTypeKeyword(DocumentType.GRADUATION_REQUIREMENTS, List.of("졸업요건", "졸업학점", "졸업 요건")));
+	//
+	// A graduation-credit question mentions 졸업 together with 학점 or 요건 ("졸업하려면 이수학점이 몇이야"),
+	// or uses the table term 전공학점. 졸업 alone ("졸업예정증명서", "졸업논문") or 이수학점 alone
+	// ("부전공 이수학점") is not enough, because the credit tables do not answer those.
+	private static final String GRADUATION = "졸업";
+	private static final List<String> GRADUATION_COMPANION_WORDS = List.of("학점", "요건");
+	private static final String MAJOR_CREDITS = "전공학점";
 
 	private final DepartmentDictionary departmentDictionary;
 
@@ -87,13 +92,10 @@ public final class QueryFilterResolver {
 	}
 
 	private List<DocumentType> extractDocumentTypes(String question) {
-		Set<DocumentType> result = new LinkedHashSet<>();
-		for (DocumentTypeKeyword candidate : DOCUMENT_TYPE_KEYWORDS) {
-			if (candidate.keywords().stream().anyMatch(question::contains)) {
-				result.add(candidate.type());
-			}
-		}
-		return List.copyOf(result);
+		String compact = question.replaceAll("\\s+", "");
+		boolean graduationCredits = compact.contains(MAJOR_CREDITS)
+				|| (compact.contains(GRADUATION) && GRADUATION_COMPANION_WORDS.stream().anyMatch(compact::contains));
+		return graduationCredits ? List.of(DocumentType.GRADUATION_REQUIREMENTS) : List.of();
 	}
 
 	private List<DocumentType> mergeDocumentTypes(List<DocumentType> explicit, List<DocumentType> extracted) {
@@ -127,9 +129,6 @@ public final class QueryFilterResolver {
 			throw new QueryFilterConflictException(field, message);
 		}
 		return unique.firstValue();
-	}
-
-	private record DocumentTypeKeyword(DocumentType type, List<String> keywords) {
 	}
 
 	private static final class MapBuilder<K, V> {
