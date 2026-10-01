@@ -47,7 +47,7 @@ class HsuGuideApplicationTests extends PostgresIntegrationTestSupport {
 		assertThat(embeddingModel).isNotNull();
 		assertThat(chunkingProperties.maxTokens()).isEqualTo(500);
 		assertThat(chunkingProperties.overlapTokens()).isEqualTo(50);
-		assertThat(chunkingProperties.algorithmVersion()).isEqualTo("heading-paragraph-v3");
+		assertThat(chunkingProperties.algorithmVersion()).isEqualTo("heading-paragraph-v4");
 		assertThat(documentChunker).isNotNull();
 		assertThat(ingestionProperties.embeddingBatchSize()).isEqualTo(64);
 		assertThat(ingestionProperties.embeddingMaxAttempts()).isEqualTo(3);

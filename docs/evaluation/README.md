@@ -2,6 +2,12 @@
 
 고정된 질문 세트로 HSU Guide의 조건 해석, 검색, 답변 생성을 측정한다. 계약은 [SPEC.md 9장](../SPEC.md#9-evaluation-계약)을 따른다.
 
+최신 보완 내역과 검증 범위는 [검색 문맥·내용 오답 보완](20261001-context-fix.md)을 본다. 아래의 기존 결과 요약 표는 단계별 과거 기록이다.
+
+추가 데이터셋 `hsu-rag-context-regression.yaml`(7문항), `hsu-rag-context-holdout.yaml`(6문항), `hsu-rag-table-regression.yaml`(3문항)은 본문 근거를 검사한다. PowerShell에서는 `'-Pdataset=src/evaluation/resources/hsu-rag-context-regression.yaml'`처럼 전체 옵션을 인용한다.
+
+`expectedSources`에 선택적으로 `headingPattern`과 `contentPattern` 정규식을 지정할 수 있다. 지정하면 문서·페이지와 함께 해당 chunk의 제목·본문도 일치해야 검색 근거로 센다. 여러 근거가 모두 필요한 질문은 서로 다른 `group`을 지정한다. 인용 정확도는 여전히 문서·페이지 단위이며, 패턴 통과가 의미적 정답을 보장하지 않는다. 기존 45+10문항은 비교를 위해 그대로 보존했다.
+
 ## 실행
 
 로컬 PostgreSQL(`docker compose up -d`)에 문서가 등록되어 있어야 한다. `OPENAI_API_KEY` 등은 셸 환경변수나 저장소 루트의 `.env`에서 읽는다.
@@ -104,7 +110,7 @@ $env:GRADLE_USER_HOME = Join-Path (Resolve-Path ..) '.gradle-local'
 
 SPEC 9.5 품질 게이트 4개는 모든 실행에서 통과했다. 그러나 기준선은 게이트를 통과하면서도 졸업요건 답변이 모두 틀렸다. 게이트만으로는 답변 품질을 판단할 수 없어서, 표 문항은 답변과 출처를 사람이 함께 확인한다.
 
-현재 남은 실패는 한 문항이다.
+당시 남은 실패는 한 문항이었다.
 - `admission-practical-exam-venue`: 실기고사 일시는 답했지만 장소(한울관)가 빠졌다. 장소는 p8 전형일정 표에만 있는데, p11 실기고사 안내 chunk 세 개가 Top-5를 차지해 p8이 밀려났다. 답이 여러 페이지에 나뉜 질문에서 나타나는 검색 한계다.
 
 1차 수정의 재실행에서는 `double-major-eligibility`가 한 번 거부됐다. "언제부터"가 신청 기간과 신청 자격 중 무엇을 묻는지 모호해 생성 단계에서 답이 갈린 것으로 보인다.

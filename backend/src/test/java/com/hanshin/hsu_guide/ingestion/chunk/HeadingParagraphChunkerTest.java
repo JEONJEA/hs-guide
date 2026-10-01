@@ -14,6 +14,35 @@ class HeadingParagraphChunkerTest {
 	private final ChunkTokenCounter counter = new JTokkitChunkTokenCounter();
 
 	@Test
+	void retains_parent_across_pages_and_resets_it_for_the_next_program() {
+		var chunks = chunker(500, 50).chunk(List.of(
+				new ExtractedPage(1, "3. 복수전공 및 융합전공\n1) 신청 기간\n5월 또는 11월 예정"),
+				new ExtractedPage(2, "3) 신청 자격\n2학기 이상 마친 자\n4. 부전공\n1) 신청 기간 : 3월 초, 9월 초")), metadata());
+		assertThat(chunks).hasSize(3);
+		assertThat(chunks.get(1).heading()).contains("복수전공", "신청 자격");
+		assertThat(chunks.get(1).content()).contains("복수전공", "2학기 이상").doesNotContain("부전공");
+		assertThat(chunks.get(2).content()).contains("부전공", "3월 초").doesNotContain("복수전공");
+	}
+
+	@Test
+	void recognizes_numbered_headings_without_a_space_and_retains_policy_body() {
+		var chunks = chunker(500, 50).chunk(List.of(new ExtractedPage(1,
+				"1.다전공 의무화란 ?\n2025학년도 신입생부터 다전공 이수가 필수로 변경됨")), metadata());
+		assertThat(chunks).singleElement().satisfies(chunk -> {
+			assertThat(chunk.heading()).isEqualTo("1.다전공 의무화란 ?");
+			assertThat(chunk.content()).contains("2025학년도 신입생부터");
+		});
+	}
+
+	@Test
+	void does_not_emit_bare_navigation_heading_as_a_searchable_chunk() {
+		var chunks = chunker(500, 50).chunk(List.of(new ExtractedPage(1,
+				"10. 학사정보 안내\n1) 학사공지\n학교 홈페이지에서 공지를 확인하세요.")), metadata());
+		assertThat(chunks).singleElement().satisfies(chunk ->
+				assertThat(chunk.content()).contains("10. 학사정보 안내", "학교 홈페이지"));
+	}
+
+	@Test
 	void keeps_heading_and_first_body_in_same_chunk() {
 		DocumentChunker chunker = chunker(500, 50);
 

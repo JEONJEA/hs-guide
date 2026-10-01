@@ -16,6 +16,7 @@ final class StructuralTextParser {
 	List<TextUnit> parse(List<ExtractedPage> pages) {
 		List<TextUnit> units = new ArrayList<>();
 		String activeHeading = null;
+		String sectionHeading = null;
 		for (ExtractedPage page : pages) {
 			String[] lines = page.text().split("\\n", -1);
 			StringBuilder paragraph = new StringBuilder();
@@ -28,8 +29,19 @@ final class StructuralTextParser {
 
 				if (headingDetector.isHeading(line)) {
 					addParagraph(units, paragraph, activeHeading, page.pageNumber());
-					activeHeading = line;
-					units.add(new TextUnit(line, line, page.pageNumber(), page.pageNumber(), true));
+					if (headingDetector.isSectionHeading(line)) {
+						sectionHeading = line;
+						activeHeading = line;
+					} else if (sectionHeading != null && (headingDetector.isSubheading(line) || line.endsWith(">"))) {
+						// A bare section title belongs to its first child, not to a separate search hit.
+						if (!units.isEmpty() && units.getLast().headingBoundary()
+								&& units.getLast().text().equals(sectionHeading)) units.removeLast();
+						activeHeading = sectionHeading + " > " + line;
+					} else {
+						sectionHeading = null;
+						activeHeading = line;
+					}
+					units.add(new TextUnit(activeHeading, activeHeading, page.pageNumber(), page.pageNumber(), true));
 				}
 				else {
 					if (!paragraph.isEmpty()) {

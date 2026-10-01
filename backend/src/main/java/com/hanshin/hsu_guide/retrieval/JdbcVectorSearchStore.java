@@ -39,6 +39,7 @@ public class JdbcVectorSearchStore implements VectorSearchStore {
 			    FROM document_chunks dc
 			    JOIN documents d ON d.id = dc.document_id
 			    WHERE d.status = 'READY'
+			      AND coalesce(dc.metadata ->> 'searchable', 'true') <> 'false'
 			""";
 
 	private static final String SELECT_SUFFIX = """
@@ -50,7 +51,15 @@ public class JdbcVectorSearchStore implements VectorSearchStore {
 			FROM scored_chunks
 			WHERE distance IS NOT NULL
 			  AND 1.0 - distance >= :minScore
-			ORDER BY distance ASC, chunk_id ASC
+			ORDER BY
+			    (CASE WHEN :generalGraduation AND document_type = 'GRADUATION_REQUIREMENTS'
+			                AND :rankingDepartment <> '' AND strpos(content, :rankingDepartment) > 0 THEN 8 ELSE 0 END
+			     + CASE WHEN coalesce(heading, '') ~ :topic THEN 4 WHEN content ~ :topic THEN 1 ELSE 0 END
+			     + CASE WHEN coalesce(heading, '') ~ :topic AND heading ~ :facet THEN 3
+			            WHEN content ~ :topic AND content ~ :facet THEN 2 ELSE 0 END
+			     + CASE WHEN :asksLocation AND content ~ :topic
+			                AND content ~ '장소|위치|주소|캠퍼스' THEN 6 ELSE 0 END) DESC,
+			    distance ASC, chunk_id ASC
 			LIMIT :topK
 			""";
 
@@ -66,13 +75,25 @@ public class JdbcVectorSearchStore implements VectorSearchStore {
 			float[] queryEmbedding,
 			int topK,
 			double minScore) {
+		return search(null, criteria, queryEmbedding, topK, minScore);
+	}
+
+	@Override
+	public List<RetrievedChunk> search(String question, QueryCriteria criteria,
+			float[] queryEmbedding, int topK, double minScore) {
 		validate(queryEmbedding, topK, minScore);
+		SearchIntent intent = SearchIntent.from(question);
 
 		StringBuilder sql = new StringBuilder(SELECT_PREFIX);
 		MapSqlParameterSource parameters = new MapSqlParameterSource()
 				.addValue("embedding", serializeVector(queryEmbedding))
 				.addValue("topK", topK)
-				.addValue("minScore", minScore);
+				.addValue("minScore", minScore)
+				.addValue("topic", intent.topicPattern())
+				.addValue("facet", intent.facetPattern())
+				.addValue("generalGraduation", intent.generalGraduation())
+				.addValue("asksLocation", intent.asksLocation())
+				.addValue("rankingDepartment", criteria.department() == null ? "" : criteria.department());
 
 		if (criteria.department() != null) {
 			sql.append(" AND (d.department IS NULL OR lower(btrim(d.department)) = lower(btrim(:department)))\n");
@@ -134,7 +155,7 @@ public class JdbcVectorSearchStore implements VectorSearchStore {
 			return LEGACY_GRADUATION_TABLE_CONTEXT + "\n\n" + content;
 		}
 		if (admissionYearFrom >= 2023 && admissionYearTo <= 2025) {
-			return TRACK_GRADUATION_TABLE_CONTEXT + "\n\n" + content;
+			return TRACK_GRADUATION_TABLE_CONTEXT + "\n\n" + ReviewedGraduationTableText.normalize(content);
 		}
 		return content;
 	}

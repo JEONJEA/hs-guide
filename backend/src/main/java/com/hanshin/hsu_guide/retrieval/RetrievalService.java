@@ -30,6 +30,7 @@ public final class RetrievalService {
 		float[] queryEmbedding = embeddingClient.embed(question);
 		long embedded = System.nanoTime();
 		List<RetrievedChunk> chunks = searchStore.search(
+				question,
 				criteria,
 				queryEmbedding,
 				properties.topK(),

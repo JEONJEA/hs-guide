@@ -14,12 +14,12 @@ import com.hanshin.hsu_guide.evaluation.EvaluationReport.DocumentInventory;
 import com.hanshin.hsu_guide.evaluation.EvaluationReport.RunConfiguration;
 import com.hanshin.hsu_guide.ingestion.chunk.ChunkingProperties;
 import com.hanshin.hsu_guide.retrieval.QueryCriteria;
-import com.hanshin.hsu_guide.retrieval.QueryEmbeddingClient;
+import com.hanshin.hsu_guide.retrieval.RetrievalService;
+import com.hanshin.hsu_guide.retrieval.RetrievalResponse;
 import com.hanshin.hsu_guide.retrieval.QueryFilterConflictException;
 import com.hanshin.hsu_guide.retrieval.QueryFilters;
 import com.hanshin.hsu_guide.retrieval.RetrievalProperties;
 import com.hanshin.hsu_guide.retrieval.RetrievedChunk;
-import com.hanshin.hsu_guide.retrieval.VectorSearchStore;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -39,8 +39,7 @@ import java.util.stream.IntStream;
  */
 public final class RagEvaluationRunner {
 
-	private final QueryEmbeddingClient embeddingClient;
-	private final VectorSearchStore searchStore;
+	private final RetrievalService retrievalService;
 	private final RetrievalProperties retrievalProperties;
 	private final ChunkingProperties chunkingProperties;
 	private final ChatService chatService;
@@ -48,8 +47,7 @@ public final class RagEvaluationRunner {
 	private final Environment environment;
 
 	private RagEvaluationRunner(ApplicationContext context) {
-		this.embeddingClient = context.getBean(QueryEmbeddingClient.class);
-		this.searchStore = context.getBean(VectorSearchStore.class);
+		this.retrievalService = context.getBean(RetrievalService.class);
 		this.retrievalProperties = context.getBean(RetrievalProperties.class);
 		this.chunkingProperties = context.getBean(ChunkingProperties.class);
 		this.chatService = context.getBean(ChatService.class);
@@ -168,29 +166,15 @@ public final class RagEvaluationRunner {
 	private RetrievalResult retrieve(EvaluationCase evaluationCase, String searchQuestion, QueryCriteria criteria) {
 		List<ExpectedSource> expected = evaluationCase.expectedSources();
 		boolean hasExpectedSources = !expected.isEmpty();
-		long started = System.nanoTime();
-		float[] embedding;
+		RetrievalResponse response;
 		try {
-			embedding = embeddingClient.embed(searchQuestion);
+			response = retrievalService.retrieve(searchQuestion, criteria);
 		}
 		catch (RuntimeException exception) {
 			return new RetrievalResult(List.of(), hasExpectedSources, null, hasExpectedSources ? 0.0 : null,
 					0, 0, describe(exception));
 		}
-		long embedded = System.nanoTime();
-		List<RetrievedChunk> chunks;
-		try {
-			chunks = searchStore.search(
-					criteria,
-					embedding,
-					retrievalProperties.topK(),
-					retrievalProperties.minScore());
-		}
-		catch (RuntimeException exception) {
-			return new RetrievalResult(List.of(), hasExpectedSources, null, hasExpectedSources ? 0.0 : null,
-					millis(started, embedded), 0, describe(exception));
-		}
-		long searched = System.nanoTime();
+		List<RetrievedChunk> chunks = response.chunks();
 
 		List<SourceLocation> locations = chunks.stream().map(RagEvaluationRunner::location).toList();
 		List<RetrievedChunkResult> chunkResults = IntStream.range(0, chunks.size())
@@ -212,8 +196,8 @@ public final class RagEvaluationRunner {
 				hasExpectedSources,
 				EvaluationScoring.firstRelevantRank(locations, expected),
 				EvaluationScoring.groupRecall(locations, expected),
-				millis(started, embedded),
-				millis(embedded, searched),
+				response.embeddingMillis(),
+				response.searchMillis(),
 				null);
 	}
 
@@ -289,7 +273,7 @@ public final class RagEvaluationRunner {
 				source.pageEnd(),
 				source.sourceUrl(),
 				storedLocations.contains(location),
-				expected.isEmpty() ? null : EvaluationScoring.isRelevant(location, expected));
+				expected.isEmpty() ? null : expected.stream().anyMatch(item -> item.matchesLocation(location)));
 	}
 
 	/** Every (document, page range) that a READY chunk actually covers, used to trace returned sources. */
@@ -325,7 +309,7 @@ public final class RagEvaluationRunner {
 	}
 
 	private static SourceLocation location(RetrievedChunk chunk) {
-		return new SourceLocation(chunk.documentTitle(), chunk.pageStart(), chunk.pageEnd());
+		return new SourceLocation(chunk.documentTitle(), chunk.pageStart(), chunk.pageEnd(), chunk.heading(), chunk.content());
 	}
 
 	private static long millis(long startNanos, long endNanos) {

@@ -10,12 +10,20 @@ final class HeadingDetector {
 	// List numbers have at most two digits and are not followed by another number, so date lines such
 	// as "2025. 12. 29(월)" or "12. 31(수) 18:00까지" are not headings.
 	private static final Pattern NUMBERED_HEADING = Pattern.compile(
-			"^(?:\\d{1,2}[.)]|\\d{1,2}(?:\\.\\d+)+|[가나다라마바사아자차카타파하][.)]|\\(\\d{1,2}\\))\\s+(?!\\d)\\S.*$");
+			"^(?:\\d{1,2}[.)]|\\d{1,2}(?:\\.\\d+)+|[가나다라마바사아자차카타파하][.)]|\\(\\d{1,2}\\))\\s*(?!\\d)\\S.*$");
 	// Appendix table titles such as "(별표 1-23) 계열·전공별 최소 전공 이수학점 현황(2023학번부터 적용)".
 	private static final Pattern APPENDIX_TABLE_HEADING = Pattern.compile(
 			"^\\(\\s*별표\\s*\\d+(?:\\s*-\\s*\\d+)*\\s*\\)\\s*\\S.*$");
 	private static final int MAX_APPENDIX_TABLE_HEADING_LENGTH = 80;
-	private static final Pattern TERMINAL_PUNCTUATION = Pattern.compile(".*[.!?。！？:]$");
+	private static final Pattern TERMINAL_PUNCTUATION = Pattern.compile(".*[.!。！:]$");
+
+	boolean isSectionHeading(String line) {
+		return line.matches("^\\d{1,2}\\.\\s*(?![\\s\\d])\\S.*$") && !line.endsWith(">");
+	}
+
+	boolean isSubheading(String line) {
+		return line.matches("^(?:\\d{1,2}\\)|[가나다라마바사아자차카타파하][.)]|\\(\\d{1,2}\\)).*$");
+	}
 
 	boolean isHeading(String line) {
 		if (line == null || line.isBlank()) {

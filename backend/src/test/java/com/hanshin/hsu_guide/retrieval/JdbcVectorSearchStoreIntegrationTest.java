@@ -32,6 +32,99 @@ class JdbcVectorSearchStoreIntegrationTest extends PostgresIntegrationTestSuppor
 	}
 
 	@Test
+	void prefers_the_requested_program_and_eligibility_over_similar_minor_rules() {
+		long guide = insertDocument("학사 안내", null, null, null, null, null, null, "ACADEMIC_GUIDE", "READY");
+		insertChunk(guide, 0, "4. 부전공 > 1) 신청 기간\n3월 초, 9월 초", 38, 38, vector(1, 0));
+		insertChunk(guide, 1, "3. 복수전공 및 융합전공 > 3) 신청 자격\n2학기 이상 마친 자", 38, 38, vector(0.8, 0.2));
+		jdbcTemplate.update("UPDATE document_chunks SET heading = split_part(content, E'\\n', 1) WHERE document_id = ?", guide);
+		var results = searchStore.search("복수전공은 언제부터 신청할 수 있어?",
+				criteria(null, 2021, null, List.of(), null), queryVector(1, 0), 1, 0.0);
+		assertThat(results).singleElement().satisfies(chunk ->
+				assertThat(chunk.content()).contains("복수전공", "2학기 이상").doesNotContain("3월 초"));
+	}
+
+	@Test
+	void general_graduation_question_recovers_department_table_without_excluding_policy() {
+		long guide = insertDocument("공통 정책", null, null, null, null, null, null, "ACADEMIC_GUIDE", "READY");
+		long table = insertDocument("학점표", null, 2023, 2025, null, null, null, "GRADUATION_REQUIREMENTS", "READY");
+		insertChunk(guide, 0, "졸업요건은 학칙과 학과 공지 참조", 41, 41, vector(1, 0));
+		insertChunk(guide, 1, "다전공 의무화: 2025학년도 신입생부터 필수", 17, 17, vector(0.95, 0.05));
+		insertChunk(table, 0, "사회복지학 48 57 6 33 36 130", 1, 1, vector(0.8, 0.2));
+		insertChunk(table, 1, "경영학 48 57 6 33 36 130", 1, 1, vector(0.99, 0.01));
+		var results = searchStore.search("사복 23 졸업요건 알려줘",
+				criteria("사회복지학", 2023, null, List.of(), null), queryVector(1, 0), 2, 0.0);
+		assertThat(results).anySatisfy(chunk -> assertThat(chunk.content()).contains("사회복지학 48"));
+		assertThat(results).anySatisfy(chunk -> assertThat(chunk.documentTitle()).isEqualTo("공통 정책"));
+	}
+
+	@Test
+	void excludes_navigation_chunks_marked_unsearchable() {
+		long guide = insertDocument("학사 안내", null, null, null, null, null, null, "ACADEMIC_GUIDE", "READY");
+		insertChunk(guide, 0, "10. 학사정보 안내", 41, 41, vector(1, 0), "{\"searchable\":false}");
+		insertChunk(guide, 1, "학교 홈페이지에서 학사 공지 확인", 41, 41, vector(0.8, 0.2));
+		assertThat(searchStore.search(criteria(null, null, null, List.of(), null), queryVector(1, 0), 5, 0.0))
+				.extracting(RetrievedChunk::content).containsExactly("학교 홈페이지에서 학사 공지 확인");
+	}
+
+	@Test
+	void reviewed_backfill_restores_section_context_without_changing_text_or_vectors() {
+		long guide = insertDocument("검토한 가이드", null, null, null, 2026, null, null, "ACADEMIC_GUIDE", "READY");
+		jdbcTemplate.update("UPDATE documents SET source_url = ? WHERE id = ?",
+				"https://www.hs.ac.kr/bbs/kor/24/153131/artclView.do", guide);
+		insertChunk(guide, 0, "3. 복수전공 및 융합전공", 37, 37, vector(1, 0));
+		insertChunk(guide, 1, "3) 신청 자격\n2학기 이상 마친 자", 38, 38, vector(0.8, 0.2));
+		insertChunk(guide, 2, "4. 부전공", 38, 38, vector(1, 0));
+		insertChunk(guide, 3, "1) 신청 기간 : 3월 초, 9월 초", 38, 38, vector(0.9, 0.1));
+		jdbcTemplate.update("UPDATE document_chunks SET heading = split_part(content, E'\\n', 1) WHERE document_id = ?", guide);
+		var before = jdbcTemplate.queryForList("SELECT id, content, embedding::text, token_count FROM document_chunks ORDER BY id");
+		jdbcTemplate.execute((org.springframework.jdbc.core.ConnectionCallback<Void>) connection -> {
+			org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,
+					new org.springframework.core.io.ClassPathResource("db/migration/V6__restore_reviewed_guide_section_context.sql"));
+			return null;
+		});
+		assertThat(jdbcTemplate.queryForList("SELECT id, content, embedding::text, token_count FROM document_chunks ORDER BY id")).isEqualTo(before);
+		assertThat(jdbcTemplate.queryForList("SELECT heading FROM document_chunks WHERE metadata ->> 'searchable' IS DISTINCT FROM 'false' ORDER BY chunk_index", String.class))
+				.containsExactly("3. 복수전공 및 융합전공 > 3) 신청 자격", "4. 부전공 > 1) 신청 기간 : 3월 초, 9월 초");
+	}
+
+	@Test
+	void compound_exam_query_retrieves_venue_as_well_as_test_details() {
+		long doc = insertDocument("모집요강", null, null, null, null, null, null, "ADMISSION_GUIDE", "READY");
+		insertChunk(doc, 0, "실기고사 준비물: 수험표와 신분증", 11, 11, vector(1, 0));
+		insertChunk(doc, 1, "실기고사일 2026. 1. 9\n장소 : 경기캠퍼스 한울관", 8, 8, vector(0.8, 0.2));
+		var result = searchStore.search("정시 실기고사는 언제, 어디서 봐?",
+				criteria(null, null, null, List.of(), null), queryVector(1, 0), 1, 0.0);
+		assertThat(result).singleElement().satisfies(chunk -> assertThat(chunk.content()).contains("한울관"));
+	}
+
+	@Test
+	void preserves_ai_sw_merged_row_membership_separately_from_semiconductor_row() {
+		long table = insertDocument("학점표", null, 2023, 2025, null, null, null, "GRADUATION_REQUIREMENTS", "READY");
+		insertChunk(table, 0, """
+				(별표 1-24) 계열·전공별 최소 전공 이수학점 현황(2024학번부터 적용)
+				AI·SW
+				계열
+				AI·
+				SW
+				AI·SW학
+				소프트웨어
+				36 24 60 15 24 36 130
+				인공지능
+				데이터사이언스
+				XR콘텐츠
+				지능형IoT
+				휴먼머신인터랙션
+				AI시스템반도체학 12 48 60 6 33 36 130
+				""", 2, 2, vector(1, 0));
+		var result = searchStore.search(criteria(null, 2024, null, List.of(), null), queryVector(1, 0), 1, 0.0);
+		assertThat(result).singleElement().satisfies(chunk -> {
+			assertThat(chunk.content()).contains("소프트웨어·인공지능·데이터사이언스·XR콘텐츠·지능형IoT·휴먼머신인터랙션): 36 24 60 15 24 36 130");
+			assertThat(chunk.content()).contains("AI시스템반도체학 (별도 행): 12 48 60 6 33 36 130");
+			assertThat(chunk.pageStart()).isEqualTo(2);
+		});
+	}
+
+	@Test
 	void searchesCommonAndRequestedDepartmentButExcludesOtherDepartment() {
 		long common = insertDocument("공통 문서", null, null, null, null, null, null, "ACADEMIC_GUIDE", "READY");
 		long matching = insertDocument("컴퓨터 문서", "컴퓨터공학부", null, null, null, null, null, "ACADEMIC_GUIDE", "READY");
