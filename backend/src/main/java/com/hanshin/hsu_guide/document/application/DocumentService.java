@@ -99,7 +99,7 @@ public class DocumentService {
 	private InspectedPdf inspectOriginal(long id, MultipartFile file) {
 		InspectedPdf inspected = pdfFileInspector.inspect(file);
 		if (!documentRepository.matchesFileHash(id, inspected.sha256())) {
-			throw new InvalidPdfException("재처리하려면 처음 등록했던 것과 동일한 내용의 PDF를 선택해 주세요.");
+			throw new InvalidPdfException("처음 등록했던 것과 동일한 내용의 PDF가 아닙니다. 같은 PDF를 선택해 주세요.");
 		}
 		return inspected;
 	}

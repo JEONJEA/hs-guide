@@ -76,6 +76,13 @@ public class JdbcVectorSearchStore implements VectorSearchStore {
 	 * exceeds every bonus, so the rows only fill Top-K when the filters leave nothing else.
 	 */
 	private static final int PHONE_DIRECTORY_DEMOTION = 100;
+	/**
+	 * Location questions about a directory organization: a chunk of another document whose "위치" line
+	 * belongs to the organization (see {@link #locationLinePattern}) outranks the organization's phone
+	 * rows, which only give a room number.
+	 */
+	private static final int LOCATION_EVIDENCE_BONUS = 40;
+	private static final int PHONE_DIRECTORY_LOCATION_BONUS = 10;
 
 	private final NamedParameterJdbcTemplate jdbcTemplate;
 	private final DepartmentDictionary departmentDictionary;
@@ -155,32 +162,98 @@ public class JdbcVectorSearchStore implements VectorSearchStore {
 				resultSet.getString("document_title"),
 				resultSet.getString("source_url"),
 				resultSet.getDouble("distance"),
-				resultSet.getDouble("score")));
+				resultSet.getDouble("score"),
+				resultSet.getString("document_type")));
 	}
 
 	/**
-	 * Number of question word groups found in the row heading, times the bonus. Questions that do not
-	 * ask whom to contact rank phone directory rows after every other chunk.
+	 * Rank adjustment for phone directory questions.
+	 * <ul>
+	 * <li>Contact questions: question word groups found in the row heading, times the contact bonus.</li>
+	 * <li>Location questions naming a directory organization ("보건실 어디야?"): other documents that
+	 * mention the organization next to "위치" come first, then the organization's rows, whose room numbers
+	 * are the only location the directory gives. Words that no row names (휴학, 실기고사, …) leave the
+	 * question as an ordinary one.</li>
+	 * <li>Other questions rank phone directory rows after every other chunk.</li>
+	 * </ul>
 	 */
 	private String phoneDirectoryMatch(PhoneDirectoryQuery query, MapSqlParameterSource parameters) {
-		if (!query.asksContact()) {
-			return "CASE WHEN document_type = 'PHONE_DIRECTORY' THEN -" + PHONE_DIRECTORY_DEMOTION + " ELSE 0 END";
+		String demoted = "CASE WHEN document_type = 'PHONE_DIRECTORY' THEN -" + PHONE_DIRECTORY_DEMOTION + " ELSE 0 END";
+		if (query.asksContact()) {
+			return query.isEmpty() ? "0" : "CASE WHEN document_type = 'PHONE_DIRECTORY' THEN " + PHONE_DIRECTORY_TERM_BONUS
+					+ " * (" + matchedGroups(query.termGroups(), "search_heading", "phoneTerm", parameters) + ") ELSE 0 END";
 		}
-		if (query.isEmpty()) {
-			return "0";
+		List<List<String>> organizations = query.asksLocation() ? directoryOrganizations(query.termGroups()) : List.of();
+		if (organizations.isEmpty()) {
+			return demoted;
 		}
-		List<String> groups = new java.util.ArrayList<>();
-		for (int group = 0; group < query.termGroups().size(); group++) {
-			List<String> alternatives = new java.util.ArrayList<>();
-			for (int term = 0; term < query.termGroups().get(group).size(); term++) {
-				String name = "phoneTerm" + group + "_" + term;
-				parameters.addValue(name, query.termGroups().get(group).get(term));
-				alternatives.add("strpos(search_heading, :" + name + ") > 0");
+		String rowMatches = matchedGroups(organizations, "search_heading", "placeTerm", parameters);
+		List<String> evidence = new java.util.ArrayList<>();
+		for (int group = 0; group < organizations.size(); group++) {
+			for (int term = 0; term < organizations.get(group).size(); term++) {
+				String name = "placeEvidence" + group + "_" + term;
+				parameters.addValue(name, locationLinePattern(organizations.get(group).get(term)));
+				evidence.add("lower(content) ~ :" + name);
 			}
-			groups.add("CASE WHEN " + String.join(" OR ", alternatives) + " THEN 1 ELSE 0 END");
 		}
-		return "CASE WHEN document_type = 'PHONE_DIRECTORY' THEN " + PHONE_DIRECTORY_TERM_BONUS
-				+ " * (" + String.join(" + ", groups) + ") ELSE 0 END";
+		return "CASE WHEN document_type = 'PHONE_DIRECTORY' THEN"
+				+ " (CASE WHEN " + rowMatches + " > 0 THEN " + PHONE_DIRECTORY_LOCATION_BONUS + " * (" + rowMatches + ")"
+				+ " ELSE -" + PHONE_DIRECTORY_DEMOTION + " END)"
+				+ " WHEN " + String.join(" OR ", evidence) + " THEN " + LOCATION_EVIDENCE_BONUS
+				+ " ELSE 0 END";
+	}
+
+	/**
+	 * A "위치" line that belongs to the organization: the name is on the same line or on the line right
+	 * after it, as in guidebook office boxes ("위치: 경삼관 2층" / "학 생 복 지 팀"). A name further away
+	 * belongs to a different box: p74 gives "위치: 생활관(성빈학사) 1층" for 생활관, followed by a paragraph
+	 * about 학생복지팀. Letters of the name may be spaced out.
+	 */
+	static String locationLinePattern(String term) {
+		// Letters and digits match themselves; anything else, such as "(", is escaped for PostgreSQL.
+		String spaced = term.codePoints()
+				.mapToObj(codePoint -> (Character.isLetterOrDigit(codePoint) ? "" : "\\") + Character.toString(codePoint))
+				.collect(java.util.stream.Collectors.joining("[[:space:]·._-]*"));
+		return "위치[^\\n]*(\\n[[:space:]]*)?" + spaced + "|" + spaced + "[^\\n]*위치";
+	}
+
+	/** Question word groups that some READY phone directory row names in its "소속 > 업무명" heading. */
+	private List<List<String>> directoryOrganizations(List<List<String>> termGroups) {
+		List<List<String>> named = new java.util.ArrayList<>();
+		for (List<String> group : termGroups) {
+			MapSqlParameterSource parameters = new MapSqlParameterSource();
+			String matches = matchedGroups(List.of(group), "search_heading", "term", parameters);
+			Boolean exists = jdbcTemplate.queryForObject("""
+					SELECT EXISTS (
+					    SELECT 1 FROM (
+					        SELECT regexp_replace(lower(coalesce(dc.heading, '')), '[[:space:]·ㆍ•∙⦁‧._-]+', '', 'g') AS search_heading
+					        FROM document_chunks dc
+					        JOIN documents d ON d.id = dc.document_id
+					        WHERE d.status = 'READY' AND d.document_type = 'PHONE_DIRECTORY'
+					    ) rows
+					    WHERE %s > 0)
+					""".formatted(matches), parameters, Boolean.class);
+			if (Boolean.TRUE.equals(exists)) {
+				named.add(group);
+			}
+		}
+		return named;
+	}
+
+	/** SQL counting the groups with an alternative contained in {@code column}; parameters are added. */
+	private static String matchedGroups(
+			List<List<String>> groups, String column, String prefix, MapSqlParameterSource parameters) {
+		List<String> counts = new java.util.ArrayList<>();
+		for (int group = 0; group < groups.size(); group++) {
+			List<String> alternatives = new java.util.ArrayList<>();
+			for (int term = 0; term < groups.get(group).size(); term++) {
+				String name = prefix + group + "_" + term;
+				parameters.addValue(name, groups.get(group).get(term));
+				alternatives.add("strpos(" + column + ", :" + name + ") > 0");
+			}
+			counts.add("CASE WHEN " + String.join(" OR ", alternatives) + " THEN 1 ELSE 0 END");
+		}
+		return "(" + String.join(" + ", counts) + ")";
 	}
 
 	private String enrichContent(

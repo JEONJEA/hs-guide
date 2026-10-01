@@ -36,6 +36,20 @@ class EvaluationDatasetLoaderTest {
 	}
 
 	@Test
+	void phoneDirectoryDatasetChecksTheFormatOfEveryAnsweredCase() throws IOException {
+		try (var stream = getClass().getResourceAsStream("/hsu-rag-phone-directory.yaml")) {
+			var dataset = loader.load(stream.readAllBytes());
+			loader.requireKnownDocuments(dataset, manifestTitles());
+			// The first ten questions are the original set; follow-up questions are tagged.
+			assertThat(dataset.cases().subList(0, 10)).noneMatch(c -> c.tags().contains("followup-2"));
+			assertThat(dataset.cases().subList(10, dataset.cases().size())).allMatch(c -> c.tags().contains("followup-2"));
+			assertThat(dataset.cases().stream()
+					.filter(c -> c.expectedStatus() == OutcomeStatus.ANSWERED && !c.tags().contains("guard")))
+					.allSatisfy(c -> assertThat(c.forbiddenAnswerPatterns()).as(c.id()).hasSize(2));
+		}
+	}
+
+	@Test
 	void bundledDatasetIsValidAndCoversEverySpecCategory() throws IOException {
 		EvaluationDataset dataset = loader.load(bundledDataset());
 

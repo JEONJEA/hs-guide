@@ -7,6 +7,12 @@ plugins {
 group = 'com.hanshin'
 version = '0.0.1-SNAPSHOT'
 
+// A running bootRun (devtools) loads build/classes and restarts when they change. Tests and evaluations
+// run while the app is up should write elsewhere: ./gradlew test -PhsuBuildDir=build-verify
+if (providers.gradleProperty('hsuBuildDir').isPresent()) {
+	layout.buildDirectory = file(providers.gradleProperty('hsuBuildDir').get())
+}
+
 java {
 	toolchain {
 		languageVersion = JavaLanguageVersion.of(25)

@@ -88,8 +88,10 @@ public final class ChatService {
 					new RetrievalSummary(retrieval.topK(), retrieval.chunks().size()), null, metrics);
 		}
 
+		// Phone directory answers only: copied "소속:"/"업무명:" field blocks become sentences.
+		boolean citesPhoneDirectory = validation.citedSources().stream().anyMatch(source -> source.chunk().phoneDirectory());
 		return new ChatOutcome(
-				validation.answer(),
+				citesPhoneDirectory ? PhoneAnswerFormatter.format(validation.answer()) : validation.answer(),
 				ChatStatus.ANSWERED,
 				toAnswerSources(validation.citedSources()),
 				new RetrievalSummary(retrieval.topK(), retrieval.chunks().size()), null, metrics);

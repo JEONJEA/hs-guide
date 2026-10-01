@@ -104,6 +104,55 @@ class JdbcVectorSearchStoreIntegrationTest extends PostgresIntegrationTestSuppor
 	}
 
 	@Test
+	void location_question_prefers_other_documents_location_evidence_then_the_directory_row() {
+		long phones = insertDocument("교내 전화번호", null, null, null, null, null, null, "PHONE_DIRECTORY", "READY");
+		long guide = insertDocument("대학생활 안내", null, null, null, null, null, null, "STUDENT_LIFE_GUIDE", "READY");
+		insertPhoneRow(phones, 0, "학생지원처 > 학생복지팀_장학 담당", 6, vector(0.7, 0.3));
+		insertPhoneRow(phones, 1, "학생지원처 > 학생상담센터_담당", 6, vector(1, 0));
+		insertChunk(guide, 0, "전화 번호: 031)379-0046\n위치: 경삼관 2층\n학 생 복 지 팀", 50, 50, vector(0.2, 0.8));
+		insertChunk(guide, 1, "학생증 발급 안내", 50, 50, vector(0.99, 0.01));
+		// Another office's box followed by a paragraph about the asked office (guidebook p74).
+		insertChunk(guide, 2, "위치: 생활관(성빈학사) 1층(11204)\n생 활 관\n학생복지팀은 교육사업을 지원합니다.", 74, 74,
+				vector(0.98, 0.02));
+
+		var results = searchStore.search("학생복지팀 위치 알려줘",
+				criteria(null, null, null, List.of(), null), queryVector(1, 0), 4, 0.0);
+
+		assertThat(results).extracting(RetrievedChunk::content).first().asString().contains("경삼관 2층");
+		assertThat(results.get(1).heading()).isEqualTo("학생지원처 > 학생복지팀_장학 담당");
+		assertThat(results.subList(2, 4)).extracting(RetrievedChunk::pageStart).containsExactly(50, 74);
+	}
+
+	@Test
+	void location_line_pattern_accepts_spaced_names_on_the_same_or_next_line_only() {
+		java.util.regex.Pattern pattern = java.util.regex.Pattern.compile(
+				JdbcVectorSearchStore.locationLinePattern("학생복지팀").replace("[[:space:]", "[\\s"));
+
+		assertThat(pattern.matcher("위치: 경삼관 2층\n학 생 복 지 팀").find()).isTrue();
+		assertThat(pattern.matcher("학생복지팀 위치: 경삼관 2층").find()).isTrue();
+		assertThat(pattern.matcher("위치: 생활관 1층\n생 활 관\n학생복지팀은 …").find()).isFalse();
+		assertThat(JdbcVectorSearchStore.locationLinePattern("대학원(경기)")).contains("\\(");
+	}
+
+	@Test
+	void location_question_without_location_evidence_finds_the_directory_row_but_not_unrelated_rows() {
+		long phones = insertDocument("교내 전화번호", null, null, null, null, null, null, "PHONE_DIRECTORY", "READY");
+		long guide = insertDocument("대학생활 안내", null, null, null, null, null, null, "STUDENT_LIFE_GUIDE", "READY");
+		insertPhoneRow(phones, 0, "학생지원처 > 학생복지팀_보건실", 6, vector(0.3, 0.7));
+		insertPhoneRow(phones, 1, "학생지원처 > 학생상담센터_담당", 6, vector(1, 0));
+		insertChunk(guide, 0, "휴학은 포털에서 신청한다.", 40, 40, vector(0.9, 0.1));
+
+		var health = searchStore.search("보건실 어디야?",
+				criteria(null, null, null, List.of(), null), queryVector(1, 0), 3, 0.0);
+		var leave = searchStore.search("휴학 신청은 어디서 해?",
+				criteria(null, null, null, List.of(), null), queryVector(1, 0), 1, 0.0);
+
+		assertThat(health).extracting(RetrievedChunk::heading)
+				.containsExactly("학생지원처 > 학생복지팀_보건실", "테스트 제목", "학생지원처 > 학생상담센터_담당");
+		assertThat(leave).singleElement().extracting(RetrievedChunk::documentTitle).isEqualTo("대학생활 안내");
+	}
+
+	@Test
 	void questions_without_a_phone_request_keep_vector_order() {
 		long phones = insertDocument("교내 전화번호", null, null, null, null, null, null, "PHONE_DIRECTORY", "READY");
 		long guide = insertDocument("대학생활 안내", null, null, null, null, null, null, "STUDENT_LIFE_GUIDE", "READY");

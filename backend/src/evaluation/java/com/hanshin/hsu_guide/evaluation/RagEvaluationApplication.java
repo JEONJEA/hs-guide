@@ -142,11 +142,13 @@ public final class RagEvaluationApplication {
 		System.out.printf("Criteria   accuracy=%s  failed=%s%n",
 				EvaluationReport.format(metrics.filter().accuracy()), metrics.filter().failedCaseIds());
 		if (metrics.generation() != null) {
-			System.out.printf("Generation status=%s  keywords=%s  citationValidity=%s  refusal=%s%n",
+			System.out.printf("Generation status=%s  keywords=%s  citationValidity=%s  refusal=%s  forbidden=%s  format=%s%n",
 					EvaluationReport.format(metrics.generation().statusAccuracy()),
 					EvaluationReport.format(metrics.generation().keywordAccuracy()),
 					EvaluationReport.format(metrics.generation().citationValidity()),
-					EvaluationReport.format(metrics.generation().refusalSuccessRate()));
+					EvaluationReport.format(metrics.generation().refusalSuccessRate()),
+					metrics.generation().forbiddenPhraseCaseIds(),
+					metrics.generation().formatViolationCaseIds());
 		}
 		for (EvaluationReport.QualityGate gate : report.qualityGates()) {
 			System.out.printf("Gate       %-28s %s (target %s)%n",

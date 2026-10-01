@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { listDocuments, uploadDocument } from "./api/documents.js";
+import { listDocuments, reindexDocument, uploadDocument } from "./api/documents.js";
 import "./documents.css";
 
 const TYPES = {
@@ -18,12 +18,16 @@ export default function Documents() {
   const [metadata, setMetadata] = useState(EMPTY);
   const [file, setFile] = useState(null);
   const [retry, setRetry] = useState(null);
+  const [reindex, setReindex] = useState(null);
+  const [reindexType, setReindexType] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const fileRef = useRef(null);
+  // Blocks a second submit before the disabled form re-renders (e.g. two submits in one event loop turn).
+  const submitting = useRef(false);
 
   async function refresh(signal) {
     setLoading(true);
@@ -49,15 +53,37 @@ export default function Documents() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [busy]);
 
+  function clearFile() {
+    setFile(null);
+    if (fileRef.current) fileRef.current.value = "";
+  }
   function selectRetry(document) {
-    setRetry(document); setError(""); setNotice(""); setFile(null);
-    if (fileRef.current) { fileRef.current.value = ""; fileRef.current.focus(); }
+    setReindex(null); setRetry(document); setError(""); setNotice(""); clearFile();
+    fileRef.current?.focus();
+  }
+  // Reindexing a READY document is separate from retrying a failed one: the document stays searchable.
+  function selectReindex(document) {
+    setRetry(null); setReindex(document); setReindexType(document.documentType); setError(""); setNotice(""); clearFile();
+    fileRef.current?.focus();
+  }
+  function cancelMode() {
+    setRetry(null); setReindex(null); clearFile();
   }
   async function submit(event) {
     event.preventDefault();
-    if (busy || !file) return;
+    if (busy || !file || submitting.current) return;
     if (file.size > 20 * 1024 * 1024) { setError("PDF는 20MB 이하로 선택해 주세요."); return; }
-    setBusy(true); setError(""); setNotice("");
+    submitting.current = true; setBusy(true); setError(""); setNotice("");
+    if (reindex) {
+      try {
+        const result = await reindexDocument({ id: reindex.id, file, documentType: reindexType });
+        setNotice(`“${result.title}” 재색인 완료 · ${TYPES[reindexType] || reindexType} · ${result.pageCount}쪽, ${result.chunkCount}개 검색 조각`);
+        setReindex(null);
+      } catch (err) {
+        setError(`${err.message} 기존 검색 조각은 그대로 유지됩니다.${err.traceId ? ` (추적 ID: ${err.traceId})` : ""}`);
+      } finally { submitting.current = false; clearFile(); setBusy(false); await refresh(); }
+      return;
+    }
     try {
       const normalized = Object.fromEntries(Object.entries(metadata).map(([key, value]) => [key, value.trim() || null]));
       for (const key of ["academicYear", "admissionYearFrom", "admissionYearTo"]) {
@@ -68,7 +94,7 @@ export default function Documents() {
       setFile(null); setRetry(null); setMetadata(EMPTY);
       if (fileRef.current) fileRef.current.value = "";
     } catch (err) { setError(`${err.message}${err.traceId ? ` (추적 ID: ${err.traceId})` : ""}`); }
-    finally { setBusy(false); await refresh(); }
+    finally { submitting.current = false; setBusy(false); await refresh(); }
   }
   function field(name, label, options = {}) {
     return <label className="doc-field" key={name}>{label}
@@ -81,13 +107,19 @@ export default function Documents() {
       <p>답변에 사용할 공식 PDF를 등록하고 처리 상태를 확인합니다.</p></div><span className="doc-count">{documents.filter(d => d.status === "READY").length}개 검색 가능</span></header>
     <div className="documents-layout">
       <section className="doc-card" aria-labelledby="upload-title">
-        <h2 id="upload-title">{retry ? "문서 재처리" : "새 문서 등록"}</h2>
+        <h2 id="upload-title">{reindex ? "문서 재색인" : retry ? "문서 재처리" : "새 문서 등록"}</h2>
         {retry && <div className="doc-notice"><strong>{retry.title}</strong><p>원래 PDF를 다시 선택해 주세요. 등록된 적용 조건과 출처를 그대로 사용합니다.</p>
-          <button type="button" disabled={busy} onClick={() => { setRetry(null); setFile(null); fileRef.current.value = ""; }}>새 문서 등록으로 전환</button></div>}
+          <button type="button" disabled={busy} onClick={cancelMode}>새 문서 등록으로 전환</button></div>}
+        {reindex && <div className="doc-notice"><strong>{reindex.title}</strong>
+          <p>처음 등록한 것과 동일한 PDF를 선택해 주세요. 현재 처리 방식으로 검색 조각을 다시 만들고, 새 조각이 모두 준비된 뒤 한 번에 교체합니다.</p>
+          <p>다른 PDF를 선택했거나 처리에 실패하면 기존 검색 조각과 상태가 그대로 유지됩니다.</p>
+          <button type="button" disabled={busy} onClick={cancelMode}>재색인 취소</button></div>}
         <form onSubmit={submit}>
           <fieldset disabled={busy}>
             <label className="doc-field">PDF 파일 · 최대 20MB<input ref={fileRef} type="file" accept=".pdf,application/pdf" required onChange={e => setFile(e.target.files[0] || null)} /></label>
-            {!retry && <>
+            {reindex && <label className="doc-field">문서 유형 (현재: {TYPES[reindex.documentType] || reindex.documentType})
+              <select value={reindexType} onChange={e => setReindexType(e.target.value)}>{Object.entries(TYPES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}
+            {!retry && !reindex && <>
               {field("title", "문서 제목", { required: true, maxLength: 255 })}
               <div className="doc-fields"><label className="doc-field">문서 유형<select value={metadata.documentType} onChange={e => setMetadata(m => ({ ...m, documentType: e.target.value }))}>{Object.entries(TYPES).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
                 {field("category", "분류", { required: true, maxLength: 100 })}</div>
@@ -99,7 +131,7 @@ export default function Documents() {
                 {field("revision", "개정 식별자", { maxLength: 100 })}
               </details>
             </>}
-            <button className="doc-primary" type="submit" disabled={busy || !file}>{busy ? "문서를 처리하고 있습니다…" : retry ? "같은 PDF로 재처리" : "문서 등록"}</button>
+            <button className="doc-primary" type="submit" disabled={busy || !file}>{busy ? (reindex ? "재색인하고 있습니다…" : "문서를 처리하고 있습니다…") : reindex ? "같은 PDF로 재색인" : retry ? "같은 PDF로 재처리" : "문서 등록"}</button>
           </fieldset>
         </form>
         {busy && <p role="status" className="doc-help">본문 추출과 검색 준비에 수 분이 걸릴 수 있습니다. 목록은 자동으로 갱신됩니다.</p>}
@@ -117,7 +149,8 @@ export default function Documents() {
           {document.failureReason && <p className="doc-error">{FAILURES[document.failureReason] || "문서 처리 중 오류가 발생했습니다."}</p>}
           {document.status === "PROCESSING" && <p className="doc-help">{document.retryable ? "30분 이상 완료되지 않았습니다. 같은 PDF로 다시 처리할 수 있습니다." : "완료된 문서만 답변 검색에 사용됩니다."}</p>}
           <div className="doc-row-actions"><a href={document.sourceUrl} target="_blank" rel="noreferrer">공식 출처 ↗</a>
-            {document.retryable && <button type="button" disabled={busy} onClick={() => selectRetry(document)}>PDF 선택 후 재처리</button>}</div>
+            {document.retryable && <button type="button" disabled={busy} onClick={() => selectRetry(document)}>PDF 선택 후 재처리</button>}
+            {document.status === "READY" && <button type="button" disabled={busy} onClick={() => selectReindex(document)}>PDF 선택 후 재색인</button>}</div>
         </li>)}</ul>
       </section>
     </div>

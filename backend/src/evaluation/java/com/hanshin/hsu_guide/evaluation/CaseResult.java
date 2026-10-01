@@ -75,15 +75,17 @@ public record CaseResult(
 			long latencyMillis,
 			String error,
 			List<FactCheck> factChecks,
-			com.hanshin.hsu_guide.chat.application.ChatMetrics metrics) {
+			com.hanshin.hsu_guide.chat.application.ChatMetrics metrics,
+			List<String> formatViolations) {
 
 		public GenerationResult(OutcomeStatus status, boolean statusCorrect, String answer, List<AnswerSourceResult> sources,
 				List<String> missingKeywords, List<String> forbiddenPhrasesFound, long latencyMillis, String error) {
-			this(status, statusCorrect, answer, sources, missingKeywords, forbiddenPhrasesFound, latencyMillis, error, List.of(), null);
+			this(status, statusCorrect, answer, sources, missingKeywords, forbiddenPhrasesFound, latencyMillis, error, List.of(), null, List.of());
 		}
 
 		public GenerationResult {
 			factChecks = factChecks == null ? List.of() : List.copyOf(factChecks);
+			formatViolations = formatViolations == null ? List.of() : List.copyOf(formatViolations);
 			sources = sources == null ? List.of() : List.copyOf(sources);
 			missingKeywords = missingKeywords == null ? List.of() : List.copyOf(missingKeywords);
 			forbiddenPhrasesFound = forbiddenPhrasesFound == null ? List.of() : List.copyOf(forbiddenPhrasesFound);

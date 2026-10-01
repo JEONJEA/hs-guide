@@ -45,7 +45,7 @@ class DatabaseMigrationIntegrationTest extends PostgresIntegrationTestSupport {
 
 		assertThat(extensionVersion).isNotBlank();
 		assertThat(embeddingType).isEqualTo("vector(1536)");
-		assertThat(successfulMigrations).isEqualTo(6);
+		assertThat(successfulMigrations).isEqualTo(7);
 		assertThat(tableExists("documents")).isTrue();
 		assertThat(tableExists("document_chunks")).isTrue();
 	}
@@ -86,6 +86,46 @@ class DatabaseMigrationIntegrationTest extends PostgresIntegrationTestSupport {
 		assertThat(orderedContents).containsExactly("nearest", "middle", "farthest");
 	}
 
+	@Test
+	void phoneDirectoryUrlCleanupChangesOnlyTheTrackedUrlAndKeepsEmbeddings() throws java.io.IOException {
+		String tracked = "https://www.hs.ac.kr/kor/4986/subview.do?utm_source=chatgpt.com";
+		String other = "https://www.hs.ac.kr/kor/4929/subview.do?utm_source=chatgpt.com";
+		Long target = insertDocument("교내 전화번호", tracked, "1".repeat(64));
+		Long untouched = insertDocument("휴학 안내", other, "2".repeat(64));
+		insertChunk(target, 0, "소속: 인권센터", vector(1.0, 0.0), "{\"sourceUrl\":\"" + tracked + "\",\"category\":\"전화번호\"}");
+		insertChunk(untouched, 0, "휴학", vector(0.0, 1.0), "{\"sourceUrl\":\"" + other + "\"}");
+		String embeddingBefore = jdbcTemplate.queryForObject(
+				"SELECT embedding::text FROM document_chunks WHERE document_id = ?", String.class, target);
+
+		String migration = new String(new org.springframework.core.io.ClassPathResource(
+				"db/migration/V7__clean_phone_directory_source_url.sql").getInputStream().readAllBytes(),
+				java.nio.charset.StandardCharsets.UTF_8);
+		for (String statement : migration.replaceAll("(?m)^--.*$", "").split(";")) {
+			if (!statement.isBlank()) jdbcTemplate.update(statement);
+		}
+
+		String clean = "https://www.hs.ac.kr/kor/4986/subview.do";
+		assertThat(jdbcTemplate.queryForObject("SELECT source_url FROM documents WHERE id = ?", String.class, target))
+				.isEqualTo(clean);
+		assertThat(jdbcTemplate.queryForMap(
+				"SELECT metadata ->> 'sourceUrl' AS url, metadata ->> 'category' AS category, embedding::text AS embedding"
+						+ " FROM document_chunks WHERE document_id = ?", target))
+				.containsEntry("url", clean).containsEntry("category", "전화번호").containsEntry("embedding", embeddingBefore);
+		assertThat(jdbcTemplate.queryForObject("SELECT source_url FROM documents WHERE id = ?", String.class, untouched))
+				.isEqualTo(other);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT metadata ->> 'sourceUrl' FROM document_chunks WHERE document_id = ?", String.class, untouched))
+				.isEqualTo(other);
+	}
+
+	private Long insertDocument(String title, String sourceUrl, String hash) {
+		return jdbcTemplate.queryForObject("""
+				INSERT INTO documents (title, original_file_name, document_type, category, source_url, file_hash, status, page_count)
+				VALUES (?, ?, 'GUIDE', 'test', ?, ?, 'READY', 1)
+				RETURNING id
+				""", Long.class, title, title + ".pdf", sourceUrl, hash);
+	}
+
 	private boolean tableExists(String tableName) {
 		Boolean exists = jdbcTemplate.queryForObject(
 				"SELECT to_regclass(current_schema() || '.' || ?) IS NOT NULL",
@@ -95,6 +135,10 @@ class DatabaseMigrationIntegrationTest extends PostgresIntegrationTestSupport {
 	}
 
 	private void insertChunk(Long documentId, int chunkIndex, String content, String embedding) {
+		insertChunk(documentId, chunkIndex, content, embedding, "{\"category\":\"test\"}");
+	}
+
+	private void insertChunk(Long documentId, int chunkIndex, String content, String embedding, String metadata) {
 		jdbcTemplate.update("""
 				INSERT INTO document_chunks (
 				    document_id, chunk_index, content, heading,
@@ -108,7 +152,7 @@ class DatabaseMigrationIntegrationTest extends PostgresIntegrationTestSupport {
 				1,
 				1,
 				1,
-				"{\"category\":\"test\"}",
+				metadata,
 				embedding);
 	}
 

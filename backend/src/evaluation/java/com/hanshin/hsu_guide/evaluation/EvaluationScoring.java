@@ -86,6 +86,16 @@ public final class EvaluationScoring {
 				.toList();
 	}
 
+	/** The regular expressions (multiline) that occur in the answer. */
+	public static List<String> patternsFound(String answer, List<String> patterns) {
+		if (answer == null) {
+			return List.of();
+		}
+		return patterns.stream()
+				.filter(regex -> java.util.regex.Pattern.compile(regex, java.util.regex.Pattern.MULTILINE).matcher(answer).find())
+				.toList();
+	}
+
 	/** Nearest-rank percentile; null for an empty sample. */
 	public static Long percentile(List<Long> values, double percentile) {
 		if (values.isEmpty()) {

@@ -41,6 +41,30 @@ class PhoneDirectoryQueryTest {
 	}
 
 	@Test
+	void location_questions_keep_their_place_words_out_of_the_terms_and_are_not_contact_questions() {
+		PhoneDirectoryQuery where = PhoneDirectoryQuery.from("보건실 어디야?", dictionary);
+		PhoneDirectoryQuery place = PhoneDirectoryQuery.from("학생복지팀 위치 알려줘", dictionary);
+		PhoneDirectoryQuery leave = PhoneDirectoryQuery.from("휴학 신청은 어디서 해?", dictionary);
+
+		assertThat(where.asksLocation()).isTrue();
+		assertThat(where.asksContact()).isFalse();
+		assertThat(where.termGroups()).containsExactly(List.of("보건실"));
+		assertThat(place.termGroups()).containsExactly(List.of("학생복지팀"));
+		assertThat(leave.termGroups()).containsExactly(List.of("휴학"), List.of("신청"));
+		// A question naming both is a contact question.
+		assertThat(PhoneDirectoryQuery.from("보건실 전화번호랑 위치", dictionary).asksLocation()).isFalse();
+	}
+
+	@Test
+	void measured_duty_synonyms_also_match_the_names_used_in_rows() {
+		assertThat(terms("장학금 담당 전화번호 알려줘")).containsExactly(List.of("장학금", "장학"));
+		assertThat(terms("국가장학금 담당 전화번호")).containsExactly(List.of("국가장학금"));
+		assertThat(terms("교무팀 수강 담당 연락처 알려줘")).containsExactly(List.of("교무팀"), List.of("수강", "수업"));
+		// Not a contact or location question, so no directory terms at all.
+		assertThat(PhoneDirectoryQuery.from("수강신청 방법 알려줘", dictionary).isEmpty()).isTrue();
+	}
+
+	@Test
 	void treats_questions_about_the_responsible_office_as_contact_questions() {
 		PhoneDirectoryQuery query = PhoneDirectoryQuery.from("국가장학금 담당 부서가 어디야?", dictionary);
 

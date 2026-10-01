@@ -112,7 +112,7 @@
   sourceUrl: "https://ent.hs.ac.kr/upload_data/mojib/RF(0)_250910101242.pdf"
 
 # Registered from the document screen as GUIDE (id 50) and reindexed as PHONE_DIRECTORY on 2026-10-01.
-# The sourceUrl is kept as registered; its utm_source query string is not part of the official page.
+# The utm_source=chatgpt.com query string it was registered with was removed by migration V7.
 - title: 교내 전화번호
   originalFileName: 교내 전화번호.pdf
   documentType: PHONE_DIRECTORY
@@ -123,4 +123,4 @@
   admissionYearTo: null
   effectiveFrom: null
   effectiveTo: null
-  sourceUrl: https://www.hs.ac.kr/kor/4986/subview.do?utm_source=chatgpt.com
+  sourceUrl: https://www.hs.ac.kr/kor/4986/subview.do

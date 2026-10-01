@@ -243,7 +243,10 @@ public final class RagEvaluationRunner {
 				latency,
 				null,
 				evaluationCase.expectedFacts().stream().map(fact -> new CaseResult.FactCheck(fact.label(), status == OutcomeStatus.ANSWERED && fact.matches(finalAnswer))).toList(),
-				outcome.metrics());
+				outcome.metrics(),
+				status == OutcomeStatus.ANSWERED
+						? EvaluationScoring.patternsFound(finalAnswer, evaluationCase.forbiddenAnswerPatterns())
+						: List.of());
 	}
 
 	private GenerationResult generationWithoutAnswer(
@@ -259,7 +262,7 @@ public final class RagEvaluationRunner {
 				List.of(),
 				List.of(),
 				millis(started, System.nanoTime()),
-				error, evaluationCase.expectedFacts().stream().map(fact -> new CaseResult.FactCheck(fact.label(), false)).toList(), null);
+				error, evaluationCase.expectedFacts().stream().map(fact -> new CaseResult.FactCheck(fact.label(), false)).toList(), null, List.of());
 	}
 
 	private AnswerSourceResult answerSource(

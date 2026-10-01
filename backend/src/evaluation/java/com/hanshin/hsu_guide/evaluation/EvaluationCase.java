@@ -19,7 +19,8 @@ public record EvaluationCase(
 		String notes,
 		String followUpAnswer,
 		List<String> followUpAnswers,
-		List<ExpectedFact> expectedFacts) {
+		List<ExpectedFact> expectedFacts,
+		List<String> forbiddenAnswerPatterns) {
 
 	public EvaluationCase {
 		filters = filters == null ? EvaluationFilters.empty() : filters;
@@ -31,6 +32,9 @@ public record EvaluationCase(
 		followUpAnswer = followUpAnswer == null || followUpAnswer.isBlank() ? null : followUpAnswer;
 		followUpAnswers = followUpAnswers == null ? List.of() : List.copyOf(followUpAnswers);
 		expectedFacts = expectedFacts == null ? List.of() : List.copyOf(expectedFacts);
+		// Answer-format rules (e.g. copied "소속:" field lines), reported apart from forbidden phrases.
+		forbiddenAnswerPatterns = forbiddenAnswerPatterns == null ? List.of() : List.copyOf(forbiddenAnswerPatterns);
+		forbiddenAnswerPatterns.forEach(java.util.regex.Pattern::compile);
 		if (followUpAnswer != null && !followUpAnswers.isEmpty()) throw new IllegalArgumentException("Use one follow-up field.");
 		if (followUpAnswers.stream().anyMatch(String::isBlank)) throw new IllegalArgumentException("Follow-up answers must not be blank.");
 	}

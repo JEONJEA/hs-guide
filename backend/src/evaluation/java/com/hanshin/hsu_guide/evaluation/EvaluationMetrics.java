@@ -142,7 +142,8 @@ public record EvaluationMetrics(
 			Double refusalSuccessRate,
 			Double falseRefusalRate,
 			List<String> forbiddenPhraseCaseIds,
-			List<String> errorCaseIds) {
+			List<String> errorCaseIds,
+			List<String> formatViolationCaseIds) {
 
 		static GenerationMetrics compute(List<CaseResult> results) {
 			List<CaseResult> evaluated = results.stream().filter(result -> result.generation() != null).toList();
@@ -189,7 +190,8 @@ public record EvaluationMetrics(
 					rate(refusals, result -> result.generation().status() == OutcomeStatus.INSUFFICIENT_EVIDENCE),
 					rate(answerable, result -> result.generation().status() == OutcomeStatus.INSUFFICIENT_EVIDENCE),
 					ids(evaluated, result -> !result.generation().forbiddenPhrasesFound().isEmpty()),
-					ids(evaluated, result -> result.generation().status() == OutcomeStatus.ERROR));
+					ids(evaluated, result -> result.generation().status() == OutcomeStatus.ERROR),
+					ids(evaluated, result -> !result.generation().formatViolations().isEmpty()));
 		}
 	}
 

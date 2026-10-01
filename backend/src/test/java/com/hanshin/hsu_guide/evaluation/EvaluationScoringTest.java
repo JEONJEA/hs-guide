@@ -85,6 +85,20 @@ class EvaluationScoringTest {
 	}
 
 	@Test
+	void phoneAnswerFormatCatchesCopiedFieldLinesAndSeparators() {
+		List<String> format = List.of("^\\s*[-*•]?\\s*(소속|업무명)\\s*:", "\\|");
+
+		assertThat(EvaluationScoring.patternsFound("인권센터 담당 전화번호는 031-379-0807이고, 실번호는 6125입니다.", format))
+				.isEmpty();
+		assertThat(EvaluationScoring.patternsFound("다음과 같습니다.\n소속: 인권센터\n업무명: 인권센터_담당", format))
+				.containsExactly(format.getFirst());
+		assertThat(EvaluationScoring.patternsFound("- 전화번호: 031-379-0807 | 실번호: 6125", format))
+				.containsExactly(format.getLast());
+		assertThat(EvaluationScoring.patternsFound("학적담당: 종문, 철학 행의 번호입니다.", format)).isEmpty();
+		assertThat(EvaluationScoring.patternsFound(null, format)).isEmpty();
+	}
+
+	@Test
 	void percentileUsesNearestRank() {
 		List<Long> values = List.of(50L, 10L, 40L, 20L, 30L);
 

@@ -108,6 +108,7 @@ public final class EvaluationReportWriter {
 			row(out, "근거 없음 거부 성공률", format(generation.refusalSuccessRate()));
 			row(out, "답할 수 있는 질문의 잘못된 거부율", format(generation.falseRefusalRate()));
 			row(out, "금지 문구 포함", idList(generation.forbiddenPhraseCaseIds()));
+			row(out, "답변 형식 위반", idList(generation.formatViolationCaseIds()));
 			row(out, "오류", idList(generation.errorCaseIds()));
 			out.append('\n');
 		}
@@ -198,6 +199,9 @@ public final class EvaluationReportWriter {
 			}
 			if (!generation.forbiddenPhrasesFound().isEmpty()) {
 				out.append("- 금지 문구: ").append(generation.forbiddenPhrasesFound()).append('\n');
+			}
+			if (!generation.formatViolations().isEmpty()) {
+				out.append("- 형식 위반: ").append(generation.formatViolations()).append('\n');
 			}
 		}
 		out.append('\n');

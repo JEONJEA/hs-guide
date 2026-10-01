@@ -37,6 +37,20 @@ class ChatServiceTest {
 	private final List<QueryCriteria> searchedCriteria = new ArrayList<>();
 	private final List<String> generatedQuestions = new ArrayList<>();
 	private final List<QueryCriteria> generatedCriteria = new ArrayList<>();
+	private String modelAnswer = "조각을 사용한 답변";
+
+	@Test
+	void rewritesCopiedFieldLinesOnlyWhenAPhoneDirectoryRowIsCited() {
+		modelAnswer = "소속: 인권센터\n업무명: 인권센터_담당\n전화번호: 031-379-0807 | 실번호: 6125";
+		RetrievedChunk row = new RetrievedChunk(3, 50, "소속: 인권센터", "인권센터 > 인권센터_담당", 2, 2,
+				"교내 전화번호", "https://www.hs.ac.kr/kor/4986/subview.do", 0.1, 0.9, "PHONE_DIRECTORY");
+
+		ChatOutcome phone = service(List.of(row)).answer("인권센터 전화번호 알려줘", QueryFilters.empty());
+		ChatOutcome other = service(List.of(chunk(1, "휴학 안내"))).answer("휴학 질문", QueryFilters.empty());
+
+		assertThat(phone.answer()).isEqualTo("인권센터 인권센터_담당 전화번호는 031-379-0807이고, 실번호는 6125입니다.");
+		assertThat(other.answer()).isEqualTo(modelAnswer);
+	}
 
 	@Test
 	void keepsCorrectionsAcrossThreeTurnsAndSendsResolvedConditionsToModel() {
@@ -185,7 +199,7 @@ class ChatServiceTest {
 			generatedQuestions.add(question);
 			return new AnswerDraft(
 					AnswerDecision.ANSWERED,
-					"조각을 사용한 답변",
+					modelAnswer,
 					context.sources().stream().map(GroundedSource::sourceId).toList());
 		};
 		return new ChatService(

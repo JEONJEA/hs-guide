@@ -2,7 +2,7 @@
 
 고정된 질문 세트로 HSU Guide의 조건 해석, 검색, 답변 생성을 측정한다. 계약은 [SPEC.md 9장](../SPEC.md#9-evaluation-계약)을 따른다.
 
-최신 보완은 [교내 전화번호 검색·답변 개선](20261001-phone-directory.md)이다. 그 직전은 [제도 시작 시점·적용 연도 구분](20261001-policy-start-year.md)이다. 직전 전체 실행은 [수정 후 55문항 재평가](20261001-full-reevaluation.md), 표 보완은 [표 행 구분·답변 표현 검증](20261001-answer-presentation.md)을 본다. 앞선 전체 실행은 [55문항·실제 화면 검증](20261001-final-validation.md), 검색 보완 내역은 [검색 문맥·내용 오답 보완](20261001-context-fix.md)을 본다. 아래의 기존 결과 요약 표는 단계별 과거 기록이다.
+최신 보완은 [교내 전화번호 후속 보완](20261001-phone-directory-followup.md)(위치·동의어·답변 형식·재색인 화면·출처 URL)이다. 그 앞은 [교내 전화번호 검색·답변 개선](20261001-phone-directory.md), 그 직전은 [제도 시작 시점·적용 연도 구분](20261001-policy-start-year.md)이다. 직전 전체 실행은 [수정 후 55문항 재평가](20261001-full-reevaluation.md), 표 보완은 [표 행 구분·답변 표현 검증](20261001-answer-presentation.md)을 본다. 앞선 전체 실행은 [55문항·실제 화면 검증](20261001-final-validation.md), 검색 보완 내역은 [검색 문맥·내용 오답 보완](20261001-context-fix.md)을 본다. 아래의 기존 결과 요약 표는 단계별 과거 기록이다.
 
 추가 데이터셋 `hsu-rag-context-regression.yaml`(7문항), `hsu-rag-context-holdout.yaml`(6문항), `hsu-rag-table-regression.yaml`(3문항)은 본문 근거를 검사한다. PowerShell에서는 `'-Pdataset=src/evaluation/resources/hsu-rag-context-regression.yaml'`처럼 전체 옵션을 인용한다.
 
@@ -10,7 +10,7 @@
 
 `hsu-rag-policy-start-year.yaml`(4문항)은 다전공 의무화의 시작 시점과 특정 학번의 적용 여부를 구분하는지 검사한다.
 
-`hsu-rag-phone-directory.yaml`(10문항)은 교내 전화번호 PDF의 기관·업무 행 검색, 실번호를 내선번호로 부르지 않는지, 같은 업무의 여러 번호, 일반·전공별 학적 담당 구분, 원문에 없는 기관의 거부를 검사한다. 원인과 결과는 [교내 전화번호 검색·답변 개선](20261001-phone-directory.md)을 본다.
+`hsu-rag-phone-directory.yaml`(v3, 21문항)은 교내 전화번호 PDF의 기관·업무 행 검색, 실번호를 내선번호로 부르지 않는지, 같은 업무의 여러 번호, 일반·전공별 학적 담당 구분, 원문에 없는 기관의 거부를 검사한다. 처음 10문항은 v1과 같고, `followup-2` 태그 11문항은 위치·동의어·비연락처 질문이다. `forbiddenAnswerPatterns`로 `소속:`/`업무명:` 필드 표기(줄 맨 앞·줄 중간)와 `|`를 형식 위반으로 따로 집계한다(v2는 줄 맨 앞만 검사). 원인과 결과는 [교내 전화번호 검색·답변 개선](20261001-phone-directory.md)을 본다.
 
 `expectedSources`에 선택적으로 `headingPattern`과 `contentPattern` 정규식을 지정할 수 있다. 지정하면 문서·페이지와 함께 해당 chunk의 제목·본문도 일치해야 검색 근거로 센다. 여러 근거가 모두 필요한 질문은 서로 다른 `group`을 지정한다. 인용 정확도는 여전히 문서·페이지 단위이며, 패턴 통과가 의미적 정답을 보장하지 않는다. 기존 45+10문항은 비교를 위해 그대로 보존했다.
 
@@ -27,6 +27,9 @@ $env:GRADLE_USER_HOME = Join-Path (Resolve-Path ..) '.gradle-local'
 
 # 검색 지표 + ChatService 전체 흐름(LLM 포함)
 .\gradlew.bat ragEvaluation -Pmode=full
+
+# bootRun 서버를 띄운 채 실행할 때는 빌드 출력을 분리한다(서버가 읽는 build/classes를 덮어쓰지 않음)
+.\gradlew.bat ragEvaluation -Pmode=full -PhsuBuildDir=build-verify
 ```
 
 | 옵션 | 기본값 | 설명 |
