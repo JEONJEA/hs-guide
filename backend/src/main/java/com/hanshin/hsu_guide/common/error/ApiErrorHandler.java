@@ -1,6 +1,7 @@
 package com.hanshin.hsu_guide.common.error;
 
 import com.hanshin.hsu_guide.chat.application.AnswerGenerationUnavailableException;
+import com.hanshin.hsu_guide.document.application.DocumentNotReindexableException;
 import com.hanshin.hsu_guide.document.application.DuplicateDocumentException;
 import com.hanshin.hsu_guide.document.application.DocumentEmbeddingUnavailableException;
 import com.hanshin.hsu_guide.document.application.DocumentFailurePersistenceException;
@@ -19,6 +20,7 @@ import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
@@ -111,6 +113,17 @@ public class ApiErrorHandler {
 	@ExceptionHandler(DuplicateDocumentException.class)
 	public ProblemDetail handleDuplicate(DuplicateDocumentException exception, HttpServletRequest request) {
 		return problem(HttpStatus.CONFLICT, "DUPLICATE_DOCUMENT", exception.getMessage(), request);
+	}
+
+	@ExceptionHandler(DocumentNotReindexableException.class)
+	public ProblemDetail handleNotReindexable(DocumentNotReindexableException exception, HttpServletRequest request) {
+		return problem(HttpStatus.CONFLICT, "DOCUMENT_NOT_READY", exception.getMessage(), request);
+	}
+
+	@ExceptionHandler(MethodArgumentTypeMismatchException.class)
+	public ProblemDetail handleTypeMismatch(MethodArgumentTypeMismatchException exception, HttpServletRequest request) {
+		return problem(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER",
+				"요청 값이 올바르지 않습니다: " + exception.getName(), request);
 	}
 
 	@ExceptionHandler(PdfTextUnavailableException.class)

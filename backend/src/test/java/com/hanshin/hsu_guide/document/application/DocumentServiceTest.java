@@ -329,6 +329,12 @@ class DocumentServiceTest {
 		public void fail(long documentId, long attempt, String failureReason) {
 			calls.add("fail");
 		}
+
+		@Override
+		public RegisteredDocument replaceReadyChunks(
+				long documentId, DocumentType documentType, int pageCount, List<EmbeddedDocumentChunk> chunks) {
+			throw new UnsupportedOperationException();
+		}
 	}
 
 	private final class Scenario {
@@ -380,6 +386,12 @@ class DocumentServiceTest {
 					if (failureTransitionFailure != null) {
 						throw failureTransitionFailure;
 					}
+				}
+
+				@Override
+				public RegisteredDocument replaceReadyChunks(
+						long documentId, DocumentType documentType, int pageCount, List<EmbeddedDocumentChunk> chunks) {
+					throw new UnsupportedOperationException();
 				}
 			};
 			PdfTextExtractor extractor = bytes -> {

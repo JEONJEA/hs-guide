@@ -54,7 +54,8 @@ class SpringAiGroundedAnswerGeneratorTest {
 		assertThat(chatModel.prompt.getSystemMessage().getText())
 				.doesNotContain(documentInjection)
 				.doesNotContain(questionInjection)
-				.contains("답변 본문에는 sourceId를 쓰지");
+				.contains("답변 본문에는 sourceId를 쓰지")
+				.contains("'실번호' 값을 내선, 내선번호, 직통번호나 전화번호라고 부르거나 바꿔 해석하지 말고");
 		assertThat(chatModel.prompt.getUserMessage().getText())
 				.contains(documentInjection)
 				.contains(questionInjection)

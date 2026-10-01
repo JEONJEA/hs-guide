@@ -57,6 +57,15 @@ public final class DepartmentDictionary {
 				department.trim().replaceAll("\\s+", " "));
 	}
 
+	/** The canonical name and aliases of a canonical department, normalized as for matching. */
+	public List<String> namesOf(String canonicalDepartment) {
+		return canonicalByNormalizedName.entrySet().stream()
+				.filter(entry -> entry.getValue().equals(canonicalDepartment))
+				.map(Map.Entry::getKey)
+				.sorted()
+				.toList();
+	}
+
 	public List<String> findMentionedIn(String question) {
 		String normalizedQuestion = normalize(question);
 		List<Mention> selected = new ArrayList<>();

@@ -3,6 +3,8 @@ package com.hanshin.hsu_guide.document.application;
 import com.hanshin.hsu_guide.document.api.DocumentMetadataRequest;
 import com.hanshin.hsu_guide.document.domain.DocumentCreateCommand;
 import com.hanshin.hsu_guide.document.domain.DocumentRepository;
+import com.hanshin.hsu_guide.document.domain.DocumentStatus;
+import com.hanshin.hsu_guide.document.domain.DocumentType;
 import com.hanshin.hsu_guide.document.domain.DocumentSummary;
 import com.hanshin.hsu_guide.document.domain.RegisteredDocument;
 import com.hanshin.hsu_guide.ingestion.application.DocumentIngestionStore;
@@ -56,15 +58,50 @@ public class DocumentService {
 	}
 
 	public RegisteredDocument retry(long id, MultipartFile file) {
-		DocumentSummary saved = documentRepository.findAllSummaries().stream().filter(document -> document.id() == id)
+		DocumentSummary saved = find(id);
+		InspectedPdf inspected = inspectOriginal(id, file);
+		return register(inspected, new DocumentMetadataRequest(saved.title(), saved.documentType(), saved.category(),
+				saved.department(), saved.academicYear(), saved.admissionYearFrom(), saved.admissionYearTo(),
+				saved.effectiveFrom(), saved.effectiveTo(), saved.revision(), saved.sourceUrl()));
+	}
+
+	/**
+	 * Rebuilds the chunks of a READY document from its original PDF, for example after a chunking change
+	 * or to change its document type. The document stays searchable with its previous chunks while the
+	 * new chunks are extracted and embedded, and a failure at any step leaves them in place.
+	 *
+	 * @param documentType the new document type, or null to keep the saved one
+	 */
+	public RegisteredDocument reindex(long id, MultipartFile file, DocumentType documentType) {
+		DocumentSummary saved = find(id);
+		if (saved.status() != DocumentStatus.READY) {
+			throw new DocumentNotReindexableException();
+		}
+		InspectedPdf inspected = inspectOriginal(id, file);
+		DocumentType type = documentType == null ? saved.documentType() : documentType;
+		ChunkMetadata chunkMetadata = new ChunkMetadata(type, saved.category(), saved.department(),
+				saved.academicYear(), saved.admissionYearFrom(), saved.admissionYearTo(), saved.effectiveFrom(),
+				saved.effectiveTo(), saved.revision(), saved.sourceUrl());
+		try {
+			PreparedChunks prepared = prepareChunks(inspected.content(), chunkMetadata);
+			return ingestionStore.replaceReadyChunks(id, type, prepared.pageCount(), prepared.chunks());
+		}
+		catch (RuntimeException exception) {
+			throw mapProcessingFailure(exception);
+		}
+	}
+
+	private DocumentSummary find(long id) {
+		return documentRepository.findAllSummaries().stream().filter(document -> document.id() == id)
 				.findFirst().orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
+	}
+
+	private InspectedPdf inspectOriginal(long id, MultipartFile file) {
 		InspectedPdf inspected = pdfFileInspector.inspect(file);
 		if (!documentRepository.matchesFileHash(id, inspected.sha256())) {
 			throw new InvalidPdfException("재처리하려면 처음 등록했던 것과 동일한 내용의 PDF를 선택해 주세요.");
 		}
-		return register(inspected, new DocumentMetadataRequest(saved.title(), saved.documentType(), saved.category(),
-				saved.department(), saved.academicYear(), saved.admissionYearFrom(), saved.admissionYearTo(),
-				saved.effectiveFrom(), saved.effectiveTo(), saved.revision(), saved.sourceUrl()));
+		return inspected;
 	}
 
 	private RegisteredDocument register(InspectedPdf inspectedPdf, DocumentMetadataRequest metadata) {
@@ -96,7 +133,6 @@ public class DocumentService {
 		}
 
 		try {
-			List<ExtractedPage> pages = pdfTextExtractor.extract(inspectedPdf.content());
 			ChunkMetadata chunkMetadata = new ChunkMetadata(
 					metadata.documentType(),
 					metadata.category().trim(),
@@ -108,17 +144,9 @@ public class DocumentService {
 					metadata.effectiveTo(),
 					nullIfBlank(metadata.revision()),
 					metadata.sourceUrl().trim());
-			List<DocumentChunkDraft> drafts = documentChunker.chunk(pages, chunkMetadata);
-			if (drafts.isEmpty()) {
-				throw new PdfTextUnavailableException();
-			}
-			List<float[]> embeddings = embeddingClient.embed(
-					drafts.stream().map(DocumentChunkDraft::content).toList());
-			List<EmbeddedDocumentChunk> embeddedChunks = new java.util.ArrayList<>(drafts.size());
-			for (int index = 0; index < drafts.size(); index++) {
-				embeddedChunks.add(new EmbeddedDocumentChunk(drafts.get(index), embeddings.get(index)));
-			}
-			return ingestionStore.complete(processing.id(), processing.processingAttempt(), pages.size(), embeddedChunks);
+			PreparedChunks prepared = prepareChunks(inspectedPdf.content(), chunkMetadata);
+			return ingestionStore.complete(
+					processing.id(), processing.processingAttempt(), prepared.pageCount(), prepared.chunks());
 		}
 		catch (RuntimeException exception) {
 			RuntimeException mapped = mapProcessingFailure(exception);
@@ -132,6 +160,24 @@ public class DocumentService {
 			}
 			throw mapped;
 		}
+	}
+
+	private PreparedChunks prepareChunks(byte[] content, ChunkMetadata chunkMetadata) {
+		List<ExtractedPage> pages = pdfTextExtractor.extract(content);
+		List<DocumentChunkDraft> drafts = documentChunker.chunk(pages, chunkMetadata);
+		if (drafts.isEmpty()) {
+			throw new PdfTextUnavailableException();
+		}
+		List<float[]> embeddings = embeddingClient.embed(
+				drafts.stream().map(DocumentChunkDraft::content).toList());
+		List<EmbeddedDocumentChunk> embeddedChunks = new java.util.ArrayList<>(drafts.size());
+		for (int index = 0; index < drafts.size(); index++) {
+			embeddedChunks.add(new EmbeddedDocumentChunk(drafts.get(index), embeddings.get(index)));
+		}
+		return new PreparedChunks(pages.size(), embeddedChunks);
+	}
+
+	private record PreparedChunks(int pageCount, List<EmbeddedDocumentChunk> chunks) {
 	}
 
 	@Transactional(readOnly = true)

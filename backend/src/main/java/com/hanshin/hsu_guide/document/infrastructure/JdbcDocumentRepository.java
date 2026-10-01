@@ -1,6 +1,7 @@
 package com.hanshin.hsu_guide.document.infrastructure;
 
 import com.hanshin.hsu_guide.document.domain.DocumentCreateCommand;
+import com.hanshin.hsu_guide.document.application.DocumentNotReindexableException;
 import com.hanshin.hsu_guide.document.application.DuplicateDocumentException;
 import com.hanshin.hsu_guide.document.domain.DocumentRepository;
 import com.hanshin.hsu_guide.document.domain.DocumentStatus;
@@ -137,6 +138,43 @@ public class JdbcDocumentRepository implements DocumentRepository, DocumentInges
 		if (owned.isEmpty()) {
 			throw new IllegalStateException("Document processing attempt has expired or been replaced.");
 		}
+		insertChunks(documentId, chunks);
+
+		int updated = jdbcTemplate.update("""
+				UPDATE documents
+				SET status = 'READY', page_count = ?, failure_reason = NULL
+				WHERE id = ? AND status = 'PROCESSING'
+				""", pageCount, documentId);
+		if (updated != 1) {
+			throw new IllegalStateException("Document is not in PROCESSING state.");
+		}
+		return findRegistered(documentId, chunks.size());
+	}
+
+	@Override
+	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	public RegisteredDocument replaceReadyChunks(
+			long documentId,
+			DocumentType documentType,
+			int pageCount,
+			List<EmbeddedDocumentChunk> chunks) {
+		if (documentType == null || pageCount < 1 || chunks == null || chunks.isEmpty()) {
+			throw new IllegalArgumentException("A reindexed document needs a type, pages and chunks.");
+		}
+		// The row lock serializes concurrent reindexing; retry never claims a READY document.
+		List<Long> ready = jdbcTemplate.queryForList(
+				"SELECT id FROM documents WHERE id = ? AND status = 'READY' FOR UPDATE", Long.class, documentId);
+		if (ready.isEmpty()) {
+			throw new DocumentNotReindexableException();
+		}
+		jdbcTemplate.update("DELETE FROM document_chunks WHERE document_id = ?", documentId);
+		insertChunks(documentId, chunks);
+		jdbcTemplate.update("UPDATE documents SET document_type = ?, page_count = ? WHERE id = ?",
+				documentType.name(), pageCount, documentId);
+		return findRegistered(documentId, chunks.size());
+	}
+
+	private void insertChunks(long documentId, List<EmbeddedDocumentChunk> chunks) {
 		jdbcTemplate.batchUpdate(
 				INSERT_CHUNK,
 				chunks,
@@ -153,16 +191,9 @@ public class JdbcDocumentRepository implements DocumentRepository, DocumentInges
 					statement.setString(8, serializeMetadata(draft.metadata(), draft.algorithmVersion()));
 					statement.setString(9, serializeVector(chunk.embedding()));
 				});
+	}
 
-		int updated = jdbcTemplate.update("""
-				UPDATE documents
-				SET status = 'READY', page_count = ?, failure_reason = NULL
-				WHERE id = ? AND status = 'PROCESSING'
-				""", pageCount, documentId);
-		if (updated != 1) {
-			throw new IllegalStateException("Document is not in PROCESSING state.");
-		}
-
+	private RegisteredDocument findRegistered(long documentId, int chunkCount) {
 		return jdbcTemplate.queryForObject("""
 				SELECT id, title, status, page_count, created_at, processing_attempt
 				FROM documents
@@ -173,7 +204,7 @@ public class JdbcDocumentRepository implements DocumentRepository, DocumentInges
 						rs.getString("title"),
 						DocumentStatus.valueOf(rs.getString("status")),
 						(Integer) rs.getObject("page_count"),
-						chunks.size(),
+						chunkCount,
 						rs.getObject("created_at", java.time.OffsetDateTime.class),
 						rs.getLong("processing_attempt")),
 				documentId);

@@ -44,6 +44,79 @@ class JdbcVectorSearchStoreIntegrationTest extends PostgresIntegrationTestSuppor
 	}
 
 	@Test
+	void phone_question_ranks_the_row_naming_the_asked_organization_first() {
+		long phones = insertDocument("교내 전화번호", null, null, null, null, null, null, "PHONE_DIRECTORY", "READY");
+		long guide = insertDocument("대학생활 안내", null, null, null, null, null, null, "STUDENT_LIFE_GUIDE", "READY");
+		insertPhoneRow(phones, 0, "교목실 > 교목실_담당", 1, vector(0.9, 0.1));
+		insertPhoneRow(phones, 1, "인권센터 > 인권센터_담당", 2, vector(0.5, 0.5));
+		insertChunk(guide, 0, "인권센터는 인권 상담을 지원합니다.", 30, 30, vector(1, 0));
+		jdbcTemplate.update("UPDATE document_chunks SET heading = '인권센터 안내' WHERE document_id = ?", guide);
+
+		var results = searchStore.search("인권센터 전화번호 알려줘",
+				criteria(null, null, null, List.of(), null), queryVector(1, 0), 3, 0.0);
+
+		// Only phone directory rows get the heading bonus; other chunks keep their vector order.
+		assertThat(results).extracting(RetrievedChunk::heading)
+				.containsExactly("인권센터 > 인권센터_담당", "인권센터 안내", "교목실 > 교목실_담당");
+	}
+
+	@Test
+	void phone_question_prefers_the_row_matching_both_team_and_duty() {
+		long phones = insertDocument("교내 전화번호", null, null, null, null, null, null, "PHONE_DIRECTORY", "READY");
+		insertPhoneRow(phones, 0, "교무혁신처 > 학적담당: 독일어, 영미, 한국어", 5, vector(1, 0));
+		insertPhoneRow(phones, 1, "교무혁신처 > 교무팀_수업담당", 3, vector(0.95, 0.05));
+		insertPhoneRow(phones, 2, "교무혁신처 > 교무팀_학적담당", 3, vector(0.6, 0.4));
+
+		var results = searchStore.search("교무팀 학적 담당 전화번호 알려줘",
+				criteria(null, null, null, List.of(), null), queryVector(1, 0), 3, 0.0);
+
+		assertThat(results).extracting(RetrievedChunk::heading).first().isEqualTo("교무혁신처 > 교무팀_학적담당");
+		assertThat(results).extracting(RetrievedChunk::pageStart).first().isEqualTo(3);
+	}
+
+	@Test
+	void phone_question_matches_department_aliases_written_in_rows() {
+		long phones = insertDocument("교내 전화번호", null, null, null, null, null, null, "PHONE_DIRECTORY", "READY");
+		insertPhoneRow(phones, 0, "교무혁신처 > 수업담당: 경영, 종교문화", 4, vector(1, 0));
+		insertPhoneRow(phones, 1, "교무혁신처 > 학적담당: 종문,철학,사복,재활", 5, vector(0.9, 0.1));
+		insertPhoneRow(phones, 2, "교무혁신처 > 수업담당: 사복, 재활, 특체", 5, vector(0.5, 0.5));
+
+		var results = searchStore.search("사회복지학과 수업 담당 전화번호 알려줘",
+				criteria("사회복지학", null, null, List.of(), null), queryVector(1, 0), 3, 0.0);
+
+		assertThat(results).extracting(RetrievedChunk::heading).first().isEqualTo("교무혁신처 > 수업담당: 사복, 재활, 특체");
+	}
+
+	@Test
+	void department_questions_rank_phone_rows_naming_the_major_after_other_documents() {
+		long phones = insertDocument("교내 전화번호", null, null, null, null, null, null, "PHONE_DIRECTORY", "READY");
+		long guide = insertDocument("대학생활 안내", null, null, null, null, null, null, "STUDENT_LIFE_GUIDE", "READY");
+		insertPhoneRow(phones, 0, "교무혁신처 > 수업담당: 사복, 재활, 특체", 5, vector(1, 0));
+		insertChunk(guide, 0, "졸업요건은 학칙과 학과 공지를 따른다.", 41, 41, vector(0.6, 0.4));
+
+		var results = searchStore.search("사복 23학번 졸업요건 알려줘",
+				criteria("사회복지학", 2023, null, List.of(), null), queryVector(1, 0), 2, 0.0);
+		var phoneOnly = searchStore.search("사복 23학번 졸업요건 알려줘",
+				criteria("사회복지학", 2023, null, List.of(DocumentType.PHONE_DIRECTORY), null), queryVector(1, 0), 2, 0.0);
+
+		assertThat(results).extracting(RetrievedChunk::documentTitle).containsExactly("대학생활 안내", "교내 전화번호");
+		assertThat(phoneOnly).singleElement().extracting(RetrievedChunk::documentTitle).isEqualTo("교내 전화번호");
+	}
+
+	@Test
+	void questions_without_a_phone_request_keep_vector_order() {
+		long phones = insertDocument("교내 전화번호", null, null, null, null, null, null, "PHONE_DIRECTORY", "READY");
+		long guide = insertDocument("대학생활 안내", null, null, null, null, null, null, "STUDENT_LIFE_GUIDE", "READY");
+		insertPhoneRow(phones, 0, "인권센터 > 인권센터_담당", 2, vector(0.5, 0.5));
+		insertChunk(guide, 0, "인권센터는 인권 상담을 지원합니다.", 30, 30, vector(1, 0));
+
+		var results = searchStore.search("인권센터는 무슨 일을 해?",
+				criteria(null, null, null, List.of(), null), queryVector(1, 0), 1, 0.0);
+
+		assertThat(results).singleElement().extracting(RetrievedChunk::documentTitle).isEqualTo("대학생활 안내");
+	}
+
+	@Test
 	void general_graduation_question_recovers_department_table_without_excluding_policy() {
 		long guide = insertDocument("공통 정책", null, null, null, null, null, null, "ACADEMIC_GUIDE", "READY");
 		long table = insertDocument("학점표", null, 2023, 2025, null, null, null, "GRADUATION_REQUIREMENTS", "READY");
@@ -367,6 +440,14 @@ class JdbcVectorSearchStoreIntegrationTest extends PostgresIntegrationTestSuppor
 				"https://www.hs.ac.kr/" + title.replace(" ", "-"),
 				sha(title),
 				status);
+	}
+
+	private void insertPhoneRow(long documentId, int index, String heading, int page, String vector) {
+		String[] parts = heading.split(" > ", 2);
+		insertChunk(documentId, index, "소속: " + parts[0] + "\n업무명: " + parts[1] + "\n전화번호: 031-379-0000",
+				page, page, vector);
+		jdbcTemplate.update("UPDATE document_chunks SET heading = ? WHERE document_id = ? AND chunk_index = ?",
+				heading, documentId, index);
 	}
 
 	private void insertChunk(long documentId, int index, String content, int pageStart, int pageEnd, String vector) {

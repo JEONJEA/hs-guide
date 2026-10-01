@@ -6,6 +6,7 @@ const TYPES = {
   ACADEMIC_HANDBOOK: "학사편람", ACADEMIC_GUIDE: "학사 안내", REGULATION: "규정", CURRICULUM: "교육과정",
   NOTICE: "공지", GUIDE: "일반 안내", SCHOLARSHIP_GUIDE: "장학 안내", GRADUATION_REQUIREMENTS: "졸업학점표",
   MAJOR_GUIDE: "전공 안내", STUDENT_LIFE_GUIDE: "대학생활 안내", ADMISSION_GUIDE: "입학 안내",
+  PHONE_DIRECTORY: "전화번호부",
 };
 const EMPTY = { title: "", documentType: "ACADEMIC_GUIDE", category: "학사", sourceUrl: "", department: "",
   academicYear: "", admissionYearFrom: "", admissionYearTo: "", effectiveFrom: "", effectiveTo: "", revision: "" };

@@ -35,6 +35,7 @@ public class JdbcVectorSearchStore implements VectorSearchStore {
 			           d.document_type,
 			           d.admission_year_from,
 			           d.admission_year_to,
+			           regexp_replace(lower(coalesce(dc.heading, '')), '[[:space:]·ㆍ•∙⦁‧._-]+', '', 'g') AS search_heading,
 			           dc.embedding <=> CAST(:embedding AS vector) AS distance
 			    FROM document_chunks dc
 			    JOIN documents d ON d.id = dc.document_id
@@ -58,15 +59,30 @@ public class JdbcVectorSearchStore implements VectorSearchStore {
 			     + CASE WHEN coalesce(heading, '') ~ :topic AND heading ~ :facet THEN 3
 			            WHEN content ~ :topic AND content ~ :facet THEN 2 ELSE 0 END
 			     + CASE WHEN :asksLocation AND content ~ :topic
-			                AND content ~ '장소|위치|주소|캠퍼스' THEN 6 ELSE 0 END) DESC,
+			                AND content ~ '장소|위치|주소|캠퍼스' THEN 6 ELSE 0 END
+			     + {phoneDirectoryMatch}) DESC,
 			    distance ASC, chunk_id ASC
 			LIMIT :topK
 			""";
 
-	private final NamedParameterJdbcTemplate jdbcTemplate;
+	/**
+	 * Rank bonus per question word found in a phone directory row's "소속 > 업무명" heading. It exceeds
+	 * the other bonuses combined so a row naming more of the asked organization and duty comes first;
+	 * it only applies to PHONE_DIRECTORY chunks of phone-number questions.
+	 */
+	private static final int PHONE_DIRECTORY_TERM_BONUS = 25;
+	/**
+	 * Rank penalty for phone directory rows when the question is not about contacting someone. It
+	 * exceeds every bonus, so the rows only fill Top-K when the filters leave nothing else.
+	 */
+	private static final int PHONE_DIRECTORY_DEMOTION = 100;
 
-	public JdbcVectorSearchStore(NamedParameterJdbcTemplate jdbcTemplate) {
+	private final NamedParameterJdbcTemplate jdbcTemplate;
+	private final DepartmentDictionary departmentDictionary;
+
+	public JdbcVectorSearchStore(NamedParameterJdbcTemplate jdbcTemplate, DepartmentDictionary departmentDictionary) {
 		this.jdbcTemplate = jdbcTemplate;
+		this.departmentDictionary = departmentDictionary;
 	}
 
 	@Override
@@ -122,7 +138,8 @@ public class JdbcVectorSearchStore implements VectorSearchStore {
 			sql.append(" AND d.document_type IN (:documentTypes)\n");
 			parameters.addValue("documentTypes", criteria.documentTypes().stream().map(Enum::name).toList());
 		}
-		sql.append(SELECT_SUFFIX);
+		sql.append(SELECT_SUFFIX.replace("{phoneDirectoryMatch}",
+				phoneDirectoryMatch(PhoneDirectoryQuery.from(question, departmentDictionary), parameters)));
 
 		return jdbcTemplate.query(sql.toString(), parameters, (resultSet, rowNumber) -> new RetrievedChunk(
 				resultSet.getLong("chunk_id"),
@@ -139,6 +156,31 @@ public class JdbcVectorSearchStore implements VectorSearchStore {
 				resultSet.getString("source_url"),
 				resultSet.getDouble("distance"),
 				resultSet.getDouble("score")));
+	}
+
+	/**
+	 * Number of question word groups found in the row heading, times the bonus. Questions that do not
+	 * ask whom to contact rank phone directory rows after every other chunk.
+	 */
+	private String phoneDirectoryMatch(PhoneDirectoryQuery query, MapSqlParameterSource parameters) {
+		if (!query.asksContact()) {
+			return "CASE WHEN document_type = 'PHONE_DIRECTORY' THEN -" + PHONE_DIRECTORY_DEMOTION + " ELSE 0 END";
+		}
+		if (query.isEmpty()) {
+			return "0";
+		}
+		List<String> groups = new java.util.ArrayList<>();
+		for (int group = 0; group < query.termGroups().size(); group++) {
+			List<String> alternatives = new java.util.ArrayList<>();
+			for (int term = 0; term < query.termGroups().get(group).size(); term++) {
+				String name = "phoneTerm" + group + "_" + term;
+				parameters.addValue(name, query.termGroups().get(group).get(term));
+				alternatives.add("strpos(search_heading, :" + name + ") > 0");
+			}
+			groups.add("CASE WHEN " + String.join(" OR ", alternatives) + " THEN 1 ELSE 0 END");
+		}
+		return "CASE WHEN document_type = 'PHONE_DIRECTORY' THEN " + PHONE_DIRECTORY_TERM_BONUS
+				+ " * (" + String.join(" + ", groups) + ") ELSE 0 END";
 	}
 
 	private String enrichContent(

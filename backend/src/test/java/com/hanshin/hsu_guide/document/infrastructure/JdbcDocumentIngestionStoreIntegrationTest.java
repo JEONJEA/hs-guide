@@ -200,6 +200,53 @@ class JdbcDocumentIngestionStoreIntegrationTest extends PostgresIntegrationTestS
 				created.id())).isEqualTo(1);
 	}
 
+	@Test
+	void replaces_chunks_and_type_of_ready_document_in_one_transaction() {
+		RegisteredDocument created = store.createProcessing(command("5".repeat(64)));
+		store.complete(created.id(), created.processingAttempt(), 2, List.of(
+				embeddedChunk(0, "old first", null, 1, 1, 3, 1.0f),
+				embeddedChunk(1, "old second", null, 2, 2, 3, 2.0f)));
+
+		RegisteredDocument reindexed = store.replaceReadyChunks(created.id(), DocumentType.PHONE_DIRECTORY, 2,
+				List.of(embeddedChunk(0, "소속: 인권센터", "인권센터 > 인권센터_담당", 2, 2, 5, 3.0f)));
+
+		assertThat(reindexed.status()).isEqualTo(DocumentStatus.READY);
+		assertThat(reindexed.chunkCount()).isEqualTo(1);
+		assertThat(jdbcTemplate.queryForList("SELECT content FROM document_chunks WHERE document_id = ?",
+				String.class, created.id())).containsExactly("소속: 인권센터");
+		assertThat(jdbcTemplate.queryForObject("SELECT document_type FROM documents WHERE id = ?",
+				String.class, created.id())).isEqualTo("PHONE_DIRECTORY");
+	}
+
+	@Test
+	void keeps_previous_chunks_and_type_when_replacement_fails() {
+		RegisteredDocument created = store.createProcessing(command("6".repeat(64)));
+		store.complete(created.id(), created.processingAttempt(), 1, List.of(
+				embeddedChunk(0, "old content", null, 1, 1, 3, 1.0f)));
+
+		assertThatThrownBy(() -> store.replaceReadyChunks(created.id(), DocumentType.PHONE_DIRECTORY, 1, List.of(
+				embeddedChunk(0, "new content", null, 1, 1, 3, 2.0f),
+				embeddedChunk(0, "duplicate index", null, 1, 1, 3, 3.0f))))
+				.isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+
+		assertThat(jdbcTemplate.queryForList("SELECT content FROM document_chunks WHERE document_id = ?",
+				String.class, created.id())).containsExactly("old content");
+		assertThat(jdbcTemplate.queryForMap("SELECT status, document_type FROM documents WHERE id = ?", created.id()))
+				.containsEntry("status", "READY")
+				.containsEntry("document_type", "GRADUATION_REQUIREMENTS");
+	}
+
+	@Test
+	void does_not_replace_chunks_of_document_that_is_not_ready() {
+		RegisteredDocument created = store.createProcessing(command("7".repeat(64)));
+
+		assertThatThrownBy(() -> store.replaceReadyChunks(created.id(), DocumentType.GUIDE, 1,
+				List.of(embeddedChunk(0, "content", null, 1, 1, 3, 1.0f))))
+				.isInstanceOf(com.hanshin.hsu_guide.document.application.DocumentNotReindexableException.class);
+		assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM document_chunks WHERE document_id = ?",
+				Integer.class, created.id())).isZero();
+	}
+
 	private DocumentCreateCommand command(String hash) {
 		return new DocumentCreateCommand(
 				"컴퓨터공학부 졸업학점",
