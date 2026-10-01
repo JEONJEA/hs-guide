@@ -64,6 +64,7 @@ docker compose ps
 3. 페이지·heading·JSON metadata·`vector(1536)`를 저장하는 `document_chunks` 테이블과 cosine HNSW index 생성
 4. 처리 시도 번호·시작 시각을 추가해 실패 및 중단 문서의 재처리 지원
 5. 검토한 2026 대학생활 가이드북 구간의 입학 연도 범위 보정 (embedding 유지)
+6. 검토한 가이드북 구간의 제도별 상위 제목 복원 및 제목만 있는 chunk의 검색 제외 (본문·embedding 유지)
 
 ```powershell
 $env:OPENAI_API_KEY = '실제 키'
@@ -145,6 +146,8 @@ $env:GRADLE_USER_HOME = Join-Path (Resolve-Path ..) '.gradle-local'
 ```
 
 결과는 `docs/evaluation/results/`에 JSON과 Markdown으로 저장됩니다. 데이터셋 형식, 지표 정의, 현재 기준선과 발견한 문제는 [`docs/evaluation/README.md`](docs/evaluation/README.md)를 참고하세요.
+
+마지막 코드 기준의 55문항 전체 평가와 실제 브라우저 등록·재처리 검증은 [`최종 검증 기록`](docs/evaluation/20261001-final-validation.md)에 있습니다. 자동 지표는 통과했지만 실제 화면의 일시적 잘못된 거부와 계열 전체 질문의 표 행 누락도 기록했습니다.
 
 ## 프런트엔드 (챗봇·문서 관리)
 

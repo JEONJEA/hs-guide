@@ -2,7 +2,7 @@
 
 고정된 질문 세트로 HSU Guide의 조건 해석, 검색, 답변 생성을 측정한다. 계약은 [SPEC.md 9장](../SPEC.md#9-evaluation-계약)을 따른다.
 
-최신 보완 내역과 검증 범위는 [검색 문맥·내용 오답 보완](20261001-context-fix.md)을 본다. 아래의 기존 결과 요약 표는 단계별 과거 기록이다.
+최신 실행 결과는 [최종 코드 55문항·실제 화면 검증](20261001-final-validation.md), 구현 보완 내역은 [검색 문맥·내용 오답 보완](20261001-context-fix.md)을 본다. 아래의 기존 결과 요약 표는 단계별 과거 기록이다.
 
 추가 데이터셋 `hsu-rag-context-regression.yaml`(7문항), `hsu-rag-context-holdout.yaml`(6문항), `hsu-rag-table-regression.yaml`(3문항)은 본문 근거를 검사한다. PowerShell에서는 `'-Pdataset=src/evaluation/resources/hsu-rag-context-regression.yaml'`처럼 전체 옵션을 인용한다.
 
