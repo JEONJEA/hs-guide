@@ -31,6 +31,8 @@ springdoc:
     path: /swagger-ui.html
 
 hsu:
+  attendance:
+    semester-weeks: ${HSU_ATTENDANCE_SEMESTER_WEEKS:15}
   embedding:
     dimensions: ${HSU_OPENAI_EMBEDDING_DIMENSIONS:1536}
   ingestion:

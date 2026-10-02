@@ -804,3 +804,44 @@ a.source-card:hover {
     transition-duration: 0.01ms !important;
   }
 }
+.clarification-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.clarification-choice {
+  flex: 1 1 100px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid #7950ba;
+  border-radius: 14px;
+  background: #f3edfc;
+  color: #532a8c;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.clarification-choice:hover:not(:disabled) {
+  background: #e7daf8;
+}
+
+.clarification-choice:focus-visible {
+  outline: 3px solid #7950ba;
+  outline-offset: 2px;
+}
+
+.clarification-choice:disabled {
+  opacity: .5;
+  cursor: wait;
+}
+
+.clarification-choice--secondary {
+  flex-basis: 100%;
+  border-color: #e0d6ed;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 400;
+}

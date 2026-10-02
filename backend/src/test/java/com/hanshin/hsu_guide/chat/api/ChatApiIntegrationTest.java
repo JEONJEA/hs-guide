@@ -65,6 +65,77 @@ class ChatApiIntegrationTest extends PostgresIntegrationTestSupport {
 	}
 
 	@Test
+	void attendanceChoicesCalculateWithoutEmbeddingOrGenerationAndKeepTheStoredSource() throws Exception {
+		insertAttendance();
+		var first = mockMvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"question\":\"몇 번부터 빠져야 F야?\"}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("NEEDS_CLARIFICATION"))
+				.andExpect(jsonPath("$.clarification.missingFields[0]").value("weeklySessions"))
+				.andExpect(jsonPath("$.clarification.choices[0].label").value("주 1회"))
+				.andExpect(jsonPath("$.clarification.choices[1].label").value("주 2회"))
+				.andExpect(jsonPath("$.sources[0].document").value("출결"))
+				.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		var clarification = objectMapper.readTree(first).get("clarification");
+		for (String choice : List.of("주 1회", "주 2회", "수업시간이 서로 달라요")) {
+			var result = mockMvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
+					.content(objectMapper.writeValueAsString(java.util.Map.of("question", choice, "clarification", clarification))))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.status").value("ANSWERED"))
+					.andExpect(jsonPath("$.clarification").doesNotExist())
+					.andExpect(jsonPath("$.sources[0].sourceUrl").value("https://hs.ac.kr/kor/4916/subview.do"))
+					.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+			String answer = objectMapper.readTree(result).get("answer").asString();
+			assertThat(answer).contains(choice.equals("주 1회") ? "4회 결석부터"
+					: choice.equals("주 2회") ? "8회 결석부터" : "시간의 합");
+		}
+		assertThat(embeddingClient.calls).isZero();
+		assertThat(answerGenerator.calls).isZero();
+	}
+
+	@Test
+	void attendanceDoesNotInventSourcesOrUseFailedExpiredOrChangedRules() throws Exception {
+		assertAttendanceUnavailable();
+		insertAttendance();
+		jdbcTemplate.update("UPDATE documents SET status = 'FAILED'");
+		assertAttendanceUnavailable();
+		jdbcTemplate.update("UPDATE documents SET status = 'READY', effective_to = DATE '2000-01-01'");
+		assertAttendanceUnavailable();
+		jdbcTemplate.update("UPDATE documents SET effective_to = NULL, source_url = 'https://example.com/kor/4916/subview.do'");
+		assertAttendanceUnavailable();
+		jdbcTemplate.update("UPDATE documents SET source_url = 'https://hs.ac.kr/kor/4916/subview.do'");
+		jdbcTemplate.update("UPDATE document_chunks SET content = replace(content, '3/4', '4/5')");
+		assertAttendanceUnavailable();
+		assertThat(embeddingClient.calls).isZero();
+		assertThat(answerGenerator.calls).isZero();
+	}
+
+	@Test
+	void changingTopicAfterAttendanceClarificationStillUsesNormalChat() throws Exception {
+		insertReadyChunk("휴학 안내", "휴학은 통산 6학기까지 가능합니다.", 2, 3);
+		mockMvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON).content("""
+				{"question":"휴학은 최대 몇 학기 가능해?", "clarification":{
+				 "originalQuestion":"몇 번 빠지면 F야?", "missingFields":["weeklySessions"],
+				 "resolvedFilters":{}, "choices":[{"label":"주 1회","value":"주 1회"}]}}
+				"""))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ANSWERED"))
+				.andExpect(jsonPath("$.answer").value("휴학은 통산 6학기까지 가능합니다."));
+		assertThat(embeddingClient.calls).isEqualTo(1);
+		assertThat(answerGenerator.calls).isEqualTo(1);
+	}
+
+	private void insertAttendance() {
+		insertReadyChunk("출결", "REGULATION", "출석 실격\n한 학기 간 수업시간 수의 3/4이상 수강하지 않으면 출석실격으로 해당과목 성적을 인정하지 아니한다.", 1, 1);
+		jdbcTemplate.update("UPDATE documents SET source_url = 'https://hs.ac.kr/kor/4916/subview.do' WHERE title = '출결'");
+	}
+
+	private void assertAttendanceUnavailable() throws Exception {
+		mockMvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON).content("{\"question\":\"주 1회 수업 몇 번 빠지면 F야?\"}"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.status").value("INSUFFICIENT_EVIDENCE"))
+				.andExpect(jsonPath("$.sources").isEmpty());
+	}
+
+	@Test
 	void returnsGroundedAnswerWithServerVerifiedDocumentPageAndUrl() throws Exception {
 		insertReadyChunk("휴학 안내", "휴학은 통산 6학기까지 가능합니다.", 2, 3);
 

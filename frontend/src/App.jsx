@@ -8,6 +8,7 @@ const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
 const MISSING_FIELD_HINTS = {
   department: "학과 (예: 컴퓨터공학부, 사복)",
   admissionYear: "입학 연도 (예: 21학번)",
+  weeklySessions: "주당 수업 횟수",
 };
 
 const ERROR_TITLES = {
@@ -95,7 +96,7 @@ function SourceCard({ source }) {
   );
 }
 
-function Message({ message, isActiveClarification, onRetry, onStartNewQuestion }) {
+function Message({ message, isActiveClarification, isLoading, onChoose, onRetry, onStartNewQuestion }) {
   if (message.role === "user") {
     return <div className="message message--user">{message.text}</div>;
   }
@@ -136,7 +137,7 @@ function Message({ message, isActiveClarification, onRetry, onStartNewQuestion }
           )}
           {message.status === "NEEDS_CLARIFICATION" && <span className="message__label">추가 정보가 필요해요</span>}
           {message.text}
-          {message.status === "NEEDS_CLARIFICATION" && message.missingFields?.length > 0 && (
+          {message.status === "NEEDS_CLARIFICATION" && !message.choices?.length && message.missingFields?.length > 0 && (
             <ul className="missing-fields">
               {message.missingFields.map((field) => (
                 <li key={field}>{MISSING_FIELD_HINTS[field] ?? field}</li>
@@ -149,8 +150,22 @@ function Message({ message, isActiveClarification, onRetry, onStartNewQuestion }
         </div>
         {isActiveClarification && (
           <div className="clarify-actions">
-            <small>답해 주시면 앞 질문에 이어서 찾아볼게요.</small>
-            <button className="message-action message-action--quiet" type="button" onClick={onStartNewQuestion}>
+            {message.choices?.length > 0 ? (
+              <div className="clarification-choices" role="group" aria-label="주당 수업 횟수 선택">
+                {message.choices.map((choice, index) => (
+                  <button
+                    key={choice.value}
+                    className={`clarification-choice${index > 1 ? " clarification-choice--secondary" : ""}`}
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => onChoose(choice.value)}
+                  >
+                    {choice.label}
+                  </button>
+                ))}
+              </div>
+            ) : <small>답해 주시면 앞 질문에 이어서 찾아볼게요.</small>}
+            <button className="message-action message-action--quiet" type="button" disabled={isLoading} onClick={onStartNewQuestion}>
               새 질문으로 묻기
             </button>
           </div>
@@ -205,6 +220,7 @@ function demoAnswer() {
 function placeholderFor(clarification) {
   if (!clarification) return "궁금한 내용을 입력해 주세요";
   const fields = clarification.missingFields ?? [];
+  if (fields.includes("weeklySessions")) return "위의 수업 횟수 버튼을 선택해 주세요";
   if (fields.includes("department") && fields.includes("admissionYear")) return "예: 사복 23학번";
   if (fields.includes("department")) return "학과를 알려주세요 (예: 컴퓨터공학부)";
   if (fields.includes("admissionYear")) return "학번을 알려주세요 (예: 21학번)";
@@ -224,6 +240,7 @@ export default function App() {
   const [pendingClarification, setPendingClarification] = useState(null);
   const [clarificationMessageId, setClarificationMessageId] = useState(null);
   const inputRef = useRef(null);
+  const requestInFlight = useRef(false);
   const messageEndRef = useRef(null);
   const titleId = useId();
 
@@ -247,7 +264,8 @@ export default function App() {
 
   async function sendMessage(question = input, { clarification = pendingClarification, isRetry = false } = {}) {
     const cleanQuestion = question.trim();
-    if (!cleanQuestion || isLoading) return;
+    if (!cleanQuestion || requestInFlight.current) return;
+    requestInFlight.current = true;
 
     if (!isRetry) {
       setInput("");
@@ -273,6 +291,7 @@ export default function App() {
           status: result.status,
           sources: result.sources ?? [],
           missingFields: result.clarification?.missingFields ?? [],
+          choices: result.clarification?.choices ?? [],
         },
       ]);
     } catch (error) {
@@ -302,6 +321,7 @@ export default function App() {
         ]);
       }
     } finally {
+      requestInFlight.current = false;
       setIsLoading(false);
     }
   }
@@ -385,6 +405,8 @@ export default function App() {
                 key={message.id}
                 message={message}
                 isActiveClarification={pendingClarification !== null && message.id === clarificationMessageId}
+                isLoading={isLoading}
+                onChoose={(value) => sendMessage(value)}
                 onRetry={retry}
                 onStartNewQuestion={startNewQuestion}
               />

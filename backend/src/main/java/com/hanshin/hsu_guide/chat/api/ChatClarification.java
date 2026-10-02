@@ -2,6 +2,7 @@ package com.hanshin.hsu_guide.chat.api;
 
 import com.hanshin.hsu_guide.chat.application.ClarificationState;
 import com.hanshin.hsu_guide.chat.application.FollowUp;
+import com.hanshin.hsu_guide.chat.application.AttendanceAssistant;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -24,17 +25,29 @@ public record ChatClarification(
 		List<String> missingFields,
 
 		@Valid
-		ChatFilters resolvedFilters) {
+		ChatFilters resolvedFilters,
+		@Size(max = 8) List<@Valid Choice> choices) {
 
 	public ChatClarification {
 		missingFields = missingFields == null ? List.of() : List.copyOf(missingFields);
+		choices = choices == null ? List.of() : List.copyOf(choices);
 	}
+
+	public ChatClarification(String originalQuestion, List<String> missingFields, ChatFilters resolvedFilters) {
+		this(originalQuestion, missingFields, resolvedFilters, List.of());
+	}
+
+	public record Choice(@NotBlank @Size(max = 100) String label, @NotBlank @Size(max = 100) String value) {}
 
 	public static ChatClarification from(ClarificationState state) {
 		return state == null ? null : new ChatClarification(
 				state.originalQuestion(),
 				state.missingFields(),
-				ChatFilters.from(state.resolvedFilters()));
+				ChatFilters.from(state.resolvedFilters()),
+				state.missingFields().contains(AttendanceAssistant.WEEKLY_SESSIONS)
+						? List.of(new Choice("주 1회", "주 1회"), new Choice("주 2회", "주 2회"),
+								new Choice("수업시간이 서로 달라요", "수업시간이 서로 달라요"))
+						: List.of());
 	}
 
 	public FollowUp toFollowUp() {

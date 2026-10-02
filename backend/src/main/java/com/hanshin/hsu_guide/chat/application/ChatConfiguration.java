@@ -6,6 +6,7 @@ import com.hanshin.hsu_guide.retrieval.QueryFilterResolver;
 import com.hanshin.hsu_guide.retrieval.RetrievalProperties;
 import com.hanshin.hsu_guide.retrieval.RetrievalService;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -52,6 +53,12 @@ public class ChatConfiguration {
 	}
 
 	@Bean
+	AttendanceAssistant attendanceAssistant(AttendanceRuleStore rules, Clock hsuClock,
+			@Value("${hsu.attendance.semester-weeks:15}") int semesterWeeks) {
+		return new AttendanceAssistant(rules, hsuClock, semesterWeeks);
+	}
+
+	@Bean
 	ChatService chatService(
 			QueryFilterResolver filterResolver,
 			ClarificationPolicy clarificationPolicy,
@@ -59,7 +66,8 @@ public class ChatConfiguration {
 			GroundedAnswerGenerator answerGenerator,
 			CitationValidator citationValidator,
 			RetrievalProperties retrievalProperties,
-			Clock hsuClock) {
+			Clock hsuClock,
+			AttendanceAssistant attendanceAssistant) {
 		return new ChatService(
 				filterResolver,
 				clarificationPolicy,
@@ -67,6 +75,7 @@ public class ChatConfiguration {
 				answerGenerator,
 				citationValidator,
 				retrievalProperties,
-				hsuClock);
+				hsuClock,
+				attendanceAssistant);
 	}
 }

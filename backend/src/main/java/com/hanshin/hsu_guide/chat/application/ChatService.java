@@ -24,6 +24,7 @@ public final class ChatService {
 	private final CitationValidator citationValidator;
 	private final RetrievalProperties retrievalProperties;
 	private final Clock clock;
+	private final AttendanceAssistant attendanceAssistant;
 
 	public ChatService(
 			QueryFilterResolver filterResolver,
@@ -33,6 +34,14 @@ public final class ChatService {
 			CitationValidator citationValidator,
 			RetrievalProperties retrievalProperties,
 			Clock clock) {
+		this(filterResolver, clarificationPolicy, retrievalService, answerGenerator, citationValidator,
+				retrievalProperties, clock, null);
+	}
+
+	public ChatService(QueryFilterResolver filterResolver, ClarificationPolicy clarificationPolicy,
+			com.hanshin.hsu_guide.retrieval.RetrievalService retrievalService,
+			GroundedAnswerGenerator answerGenerator, CitationValidator citationValidator,
+			RetrievalProperties retrievalProperties, Clock clock, AttendanceAssistant attendanceAssistant) {
 		this.filterResolver = filterResolver;
 		this.clarificationPolicy = clarificationPolicy;
 		this.retrievalService = retrievalService;
@@ -40,6 +49,7 @@ public final class ChatService {
 		this.citationValidator = citationValidator;
 		this.retrievalProperties = retrievalProperties;
 		this.clock = clock;
+		this.attendanceAssistant = attendanceAssistant;
 	}
 
 	public ChatOutcome answer(String question, QueryFilters filters) {
@@ -47,6 +57,10 @@ public final class ChatService {
 	}
 
 	public ChatOutcome answer(String question, QueryFilters filters, FollowUp followUp) {
+		if (attendanceAssistant != null) {
+			ChatOutcome attendance = attendanceAssistant.tryAnswer(question, filters, followUp);
+			if (attendance != null) return attendance;
+		}
 		PreparedQuestion prepared = prepare(question, filters, followUp);
 		if (prepared.needsClarification()) {
 			return new ChatOutcome(
