@@ -60,6 +60,10 @@ public class JdbcVectorSearchStore implements VectorSearchStore {
 			            WHEN content ~ :topic AND content ~ :facet THEN 2 ELSE 0 END
 			     + CASE WHEN :asksLocation AND content ~ :topic
 			                AND content ~ '장소|위치|주소|캠퍼스' THEN 6 ELSE 0 END
+			     + CASE WHEN :calendarQuestion AND document_title ~ '학사[[:space:]]*일정'
+			                AND content ~ :calendarTopic THEN 40
+			                + CASE WHEN coalesce(heading, '') ~ :calendarSemester THEN 20 ELSE 0 END
+			            ELSE 0 END
 			     + {phoneDirectoryMatch}) DESC,
 			    distance ASC, chunk_id ASC
 			LIMIT :topK
@@ -106,6 +110,7 @@ public class JdbcVectorSearchStore implements VectorSearchStore {
 			float[] queryEmbedding, int topK, double minScore) {
 		validate(queryEmbedding, topK, minScore);
 		SearchIntent intent = SearchIntent.from(question);
+		AcademicCalendarQuery calendar = AcademicCalendarQuery.from(question);
 
 		StringBuilder sql = new StringBuilder(SELECT_PREFIX);
 		MapSqlParameterSource parameters = new MapSqlParameterSource()
@@ -116,6 +121,9 @@ public class JdbcVectorSearchStore implements VectorSearchStore {
 				.addValue("facet", intent.facetPattern())
 				.addValue("generalGraduation", intent.generalGraduation())
 				.addValue("asksLocation", intent.asksLocation())
+				.addValue("calendarQuestion", calendar.active())
+				.addValue("calendarTopic", calendar.topicPattern())
+				.addValue("calendarSemester", calendar.semesterPattern())
 				.addValue("rankingDepartment", criteria.department() == null ? "" : criteria.department());
 
 		if (criteria.department() != null) {
@@ -134,6 +142,8 @@ public class JdbcVectorSearchStore implements VectorSearchStore {
 		}
 		if (criteria.academicYear() != null) {
 			sql.append(" AND (d.academic_year IS NULL OR d.academic_year = :academicYear)\n");
+			sql.append(" AND (dc.metadata ->> 'academicYear' IS NULL"
+					+ " OR (dc.metadata ->> 'academicYear')::int = :academicYear)\n");
 			parameters.addValue("academicYear", criteria.academicYear());
 		}
 		if (criteria.referenceDate() != null) {

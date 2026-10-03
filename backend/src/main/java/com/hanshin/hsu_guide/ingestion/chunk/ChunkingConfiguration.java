@@ -20,6 +20,7 @@ public class ChunkingConfiguration {
 		StructuralTextParser parser = new StructuralTextParser(new HeadingDetector());
 		TokenBoundTextSplitter splitter = new TokenBoundTextSplitter(tokenCounter);
 		HeadingParagraphChunker paragraphs = new HeadingParagraphChunker(parser, splitter, tokenCounter, properties);
-		return new PhoneDirectoryChunker(paragraphs, tokenCounter, properties);
+		return new AcademicCalendarChunker(new PhoneDirectoryChunker(paragraphs, tokenCounter, properties),
+				tokenCounter, properties);
 	}
 }

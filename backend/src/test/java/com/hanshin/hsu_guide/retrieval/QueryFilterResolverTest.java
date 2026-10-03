@@ -20,6 +20,18 @@ class QueryFilterResolverTest {
 			"국제경제학")));
 
 	@Test
+	void recognizes_calendar_years_without_turning_an_admission_year_into_a_calendar_year() {
+		assertThat(resolver.resolve("2026년 2학기 성적조회 언제야", QueryFilters.empty()).academicYear())
+				.isEqualTo(2026);
+		assertThat(resolver.resolve("27년도 기말시험 일정", QueryFilters.empty()).academicYear()).isEqualTo(2027);
+		for (String question : List.of("2023년 입학 성적조회 언제야", "2023년도 입학 성적조회 언제야")) {
+			var criteria = resolver.resolve(question, QueryFilters.empty());
+			assertThat(criteria.admissionYear()).isEqualTo(2023);
+			assertThat(criteria.academicYear()).isNull();
+		}
+	}
+
+	@Test
 	void extractsDepartmentAdmissionYearAcademicYearAndDocumentType() {
 		QueryCriteria criteria = resolver.resolve(
 				"2023학번 컴퓨터 공학부 학생의 2026학년도 졸업학점을 알려줘",

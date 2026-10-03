@@ -14,7 +14,7 @@
 | Gradle | 9.7.1 | 저장소의 Gradle wrapper |
 | Spring Boot | 4.1.1 | 현재 프로젝트 기준선 |
 | Spring AI | 2.0.1 | Spring Boot 4.0.x/4.1.x를 지원하는 최신 GA 유지보수 릴리스 |
-| Chat model | `gpt-5-mini` | 정형화된 근거 기반 답변에 적합한 비용·지연 기준선이며 Spring AI 2.0.1의 기본 OpenAI chat model |
+| Chat model | `gpt-6-luna` | 비용 민감한 대량 요청용 기본 모델. 근거 기반 답변 품질은 평가 데이터셋으로 확인 |
 | Embedding model | `text-embedding-3-small` | 저비용 검색 기준선, 다국어 embedding 지원 |
 | Vector 차원 | 1536 | `text-embedding-3-small`의 기본 출력 차원. 이후 pgvector migration도 반드시 이 값과 일치해야 함 |
 
@@ -32,7 +32,7 @@ Spring AI 2.0.1은 Maven Central의 BOM으로 고정했습니다. milestone인 S
 | 이름 | 필수 | 기본값 | 규칙 |
 |---|---:|---|---|
 | `OPENAI_API_KEY` | 실행 시 필수 | 없음 | 서버에서만 주입하며 저장소나 로그에 기록하지 않음 |
-| `HSU_OPENAI_CHAT_MODEL` | 선택 | `gpt-5-mini` | 평가 없이 운영 중 임의 변경하지 않음 |
+| `HSU_OPENAI_CHAT_MODEL` | 선택 | `gpt-6-luna` | 모델 변경 후 고정 평가 질문으로 답변 품질 확인 |
 | `HSU_OPENAI_EMBEDDING_MODEL` | 선택 | `text-embedding-3-small` | 변경 시 기존 vector 전체 재색인 필요 |
 | `HSU_OPENAI_EMBEDDING_DIMENSIONS` | 선택 | `1536` | 모델 출력 및 DB `vector(N)`과 같아야 함 |
 | `HSU_RETRIEVAL_TOP_K` | 선택 | `5` | metadata 필터 적용 후 반환할 최대 chunk 수 |
@@ -80,6 +80,8 @@ DB만 중지할 때는 `docker compose down`을 사용합니다. 저장 데이�
 ## 문서 등록 API
 
 문서 API는 PDF와 metadata를 받아 페이지별 텍스트 추출, 구조 기반 chunking, embedding 생성과 pgvector 저장을 동기로 수행합니다. 모든 chunk 저장이 끝난 문서만 `READY`가 되며, 실패 시 부분 chunk를 제거하고 문서를 `FAILED`로 기록합니다.
+
+연도와 날짜 목록이 있는 학사일정 PDF는 일정별로 날짜와 일정명을 함께 저장합니다. 페이지 경계에서도 두 항목을 이어 붙이고, 본문의 개강일로 확인된 학기와 달력 연도를 각 조각에 보존합니다. 성적조회·성적확인·성적열람의 기간 질문은 학사일정의 해당 행을 우선 검색하며, 지정한 연도와 학기를 반영합니다. 기존 학사일정 문서에는 같은 PDF로 재색인을 실행해야 새 조각 구조가 적용됩니다.
 
 | Method | 경로 | 설명 |
 |---|---|---|

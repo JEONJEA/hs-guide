@@ -17,6 +17,8 @@ public final class QueryFilterResolver {
 			"(?<!\\d)((?:19|20|21)\\d{2}|\\d{2})(?!\\d)\\s*(?:학번|(?:년(?:도)?\\s*)?(?:에\\s*)?입학(?:년도|연도|년)?)");
 	private static final Pattern ACADEMIC_YEAR = Pattern.compile(
 			"(?<!\\d)((?:19|20|21)\\d{2}|\\d{2})(?!\\d)\\s*학년도");
+	private static final Pattern CALENDAR_YEAR = Pattern.compile(
+			"(?<!\\d)((?:19|20|21)\\d{2}|\\d{2})(?!\\d)\\s*(?:학년도|년(?:도)?)(?!\\s*(?:도\\s*)?입학)");
 	/** Two-digit years up to this value mean 20xx; larger ones mean 19xx (e.g. "99학번"). */
 	private static final int LAST_TWO_DIGIT_YEAR_IN_2000S = 79;
 	// Question keywords become a hard document-type filter only for graduation credit tables, whose
@@ -51,7 +53,8 @@ public final class QueryFilterResolver {
 				departmentDictionary.findMentionedIn(question),
 				Function.identity());
 		Integer extractedAdmissionYear = extractYear(question, ADMISSION_YEAR, "admissionYear");
-		Integer extractedAcademicYear = extractYear(question, ACADEMIC_YEAR, "academicYear");
+		Integer extractedAcademicYear = extractYear(question,
+				AcademicCalendarQuery.from(question).active() ? CALENDAR_YEAR : ACADEMIC_YEAR, "academicYear");
 		List<DocumentType> extractedDocumentTypes = extractDocumentTypes(question);
 
 		String explicitDepartment = departmentDictionary.canonicalize(filters.department());

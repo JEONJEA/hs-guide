@@ -32,6 +32,39 @@ class JdbcVectorSearchStoreIntegrationTest extends PostgresIntegrationTestSuppor
 	}
 
 	@Test
+	void grade_lookup_prefers_the_requested_semester_calendar_over_a_more_similar_policy() {
+		long calendar = insertDocument("2026년 학사일정", null, null, null, null, null, null, "ACADEMIC_GUIDE", "READY");
+		long policy = insertDocument("시험 및 성적", null, null, null, null, null, null, "REGULATION", "READY");
+		insertChunk(calendar, 0, "2026년 학사일정 > 1학기 > 성적조회\n기간: 2026-06-26 ~ 2026-06-29",
+				3, 3, vector(0.9, 0.1), "{\"academicYear\":2026}");
+		insertChunk(calendar, 1, "2026년 학사일정 > 2학기 > 성적조회\n기간: 2026-12-24 ~ 2026-12-28",
+				4, 4, vector(0.5, 0.5), "{\"academicYear\":2026}");
+		jdbcTemplate.update("UPDATE document_chunks SET heading = split_part(content, E'\\n', 1) WHERE document_id = ?", calendar);
+		insertChunk(policy, 0, "성적조회와 이의신청 절차는 담당 교수에게 문의하세요.", 1, 1, vector(1, 0));
+
+		var results = searchStore.search("2026년 2학기 기말고사 성적조회 언제야",
+				criteria(null, null, 2026, List.of(), null), queryVector(1, 0), 1, 0.0);
+		assertThat(results).singleElement().satisfies(chunk -> {
+			assertThat(chunk.documentTitle()).isEqualTo("2026년 학사일정");
+			assertThat(chunk.content()).contains("2학기", "2026-12-24");
+			assertThat(chunk.pageStart()).isEqualTo(4);
+		});
+		var policies = searchStore.search("2026년 2학기 성적조회 언제야",
+				criteria(null, null, 2026, List.of(DocumentType.REGULATION), null), queryVector(1, 0), 1, 0.0);
+		assertThat(policies).singleElement().extracting(RetrievedChunk::documentTitle).isEqualTo("시험 및 성적");
+	}
+
+	@Test
+	void calendar_year_in_the_chunk_is_respected_when_the_document_year_was_left_blank() {
+		long calendar = insertDocument("연간 학사일정", null, null, null, null, null, null, "ACADEMIC_GUIDE", "READY");
+		insertChunk(calendar, 0, "2026년 성적조회 2026-06-26", 1, 1, vector(1, 0), "{\"academicYear\":2026}");
+		insertChunk(calendar, 1, "2027년 성적조회 2027-06-25", 2, 2, vector(0.5, 0.5), "{\"academicYear\":2027}");
+		var results = searchStore.search("2027년 성적조회 언제야",
+				criteria(null, null, 2027, List.of(), null), queryVector(1, 0), 5, 0.0);
+		assertThat(results).singleElement().extracting(RetrievedChunk::content).isEqualTo("2027년 성적조회 2027-06-25");
+	}
+
+	@Test
 	void prefers_the_requested_program_and_eligibility_over_similar_minor_rules() {
 		long guide = insertDocument("학사 안내", null, null, null, null, null, null, "ACADEMIC_GUIDE", "READY");
 		insertChunk(guide, 0, "4. 부전공 > 1) 신청 기간\n3월 초, 9월 초", 38, 38, vector(1, 0));
