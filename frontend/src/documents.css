@@ -30,6 +30,5 @@
 .doc-row-actions { font-size: 12px; }.doc-badge { white-space: nowrap; border-radius: 20px; padding: 5px 9px; font-size: 11px; background: #fff2cf; color: #775207; }
 .doc-badge--ready { background: #eaf6ee; color: #2f7245; }.doc-badge--failed { background: #fcebf0; color: #9b283e; }
 .doc-empty { color: #756e82; padding: 24px 0; font-size: 14px; }
-.document-manager-link { position: absolute; top: 16px; right: 20px; z-index: 2; background: white; padding: 10px 16px; border-radius: 10px; font-size: 13px; color: #482391; box-shadow: 0 2px 12px #0002; }
 @media(max-width: 760px) { .documents-page { padding: 24px 16px 40px; }.documents-layout { grid-template-columns: 1fr; }.documents-header { align-items: start; }.documents-header h1 { font-size: 27px; }.doc-count { font-size: 12px; padding: 8px 12px; }.doc-card { padding: 20px; }.documents-header p { font-size: 13px; } }
 @media(max-width: 380px) { .doc-fields { grid-template-columns: 1fr; }.doc-row-heading { flex-wrap: wrap; } }
