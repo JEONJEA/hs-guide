@@ -18,6 +18,30 @@ class DepartmentDictionaryTest {
 					"사회복지학", List.of("사복")));
 
 	@Test
+	void doesNotTreatPartOfAnUnknownNameAsAKnownDepartment() {
+		var names = new DepartmentDictionary(List.of("경영학", "경제학", "사회학", "철학", "사회복지학"));
+		for (String question : List.of("IT경영학과 졸업학점", "문화경영학과 21학번", "국제경제학과 졸업요건",
+				"한국사회학과 졸업학점", "사회복지학술대회", "철학자에게 물어봐")) {
+			assertThat(names.findMentionedIn(question)).as(question).isEmpty();
+		}
+		assertThat(names.findMentionedIn("문화경영학과와 경제학과의 차이"))
+				.containsExactly("경제학");
+	}
+
+	@Test
+	void keepsKoreanParticlesSpacingAndCompactStudentQuestions() {
+		for (String question : List.of("컴퓨터 공학부의 졸업학점", "21학번컴공졸업학점", "저는컴공입니다",
+				"컴공과20년도 입학생인데 졸업학점", "컴공전공학점", "컴공이요", "컴공인데요")) {
+			assertThat(dictionary.findMentionedIn(question)).as(question).containsExactly("컴퓨터공학부");
+		}
+		for (String question : List.of("사복23학번", "아니사복이요", "사회복지학과의 수업 담당 전화번호")) {
+			assertThat(dictionary.findMentionedIn(question)).as(question).containsExactly("사회복지학");
+		}
+		assertThat(dictionary.findMentionedIn("컴공과 사복 중 졸업학점 비교"))
+				.containsExactly("컴퓨터공학부", "사회복지학");
+	}
+
+	@Test
 	void resolvesAliasesToCanonicalDepartment() {
 		assertThat(dictionary.findMentionedIn("21학번 컴공 졸업요건")).containsExactly("컴퓨터공학부");
 		assertThat(dictionary.findMentionedIn("컴공과 졸업학점")).containsExactly("컴퓨터공학부");

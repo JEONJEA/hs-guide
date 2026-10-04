@@ -7,8 +7,20 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 public final class DepartmentDictionary {
+
+	private static final String SEPARATORS = "·ㆍ•∙⦁‧._-";
+	private static final Pattern STUDENT_PREFIX = Pattern.compile(
+			"(?:저는|나는|전|난|아니|학과는|전공은)?(?:\\d{2,4}학번(?:인데|이고|인|이요|입니다)?)?");
+	private static final List<String> DEPARTMENT_SUFFIXES = List.of("", "과", "학과", "학부", "전공", "계열");
+	private static final List<String> PARTICLES = List.of("", "이요", "요", "입니다", "인데요", "인데", "이고",
+			"이야", "예요", "이에요", "은", "는", "이", "가", "을", "를", "의", "도", "와", "과", "랑", "이랑",
+			"에서", "으로", "로", "에", "야");
+	// Support compact questions without treating arbitrary continuations such as "사회학술" as names.
+	private static final Pattern QUESTION_TAIL = Pattern.compile(
+			"졸업|전공학점|전공필수|전화|연락처|수업|학적|학번|학생|편입|복수전공|부전공|장학|휴학|복학");
 
 	private final Map<String, String> canonicalByNormalizedName;
 	private final List<String> namesByLength;
@@ -52,6 +64,11 @@ public final class DepartmentDictionary {
 			return null;
 		}
 		String normalized = normalize(department);
+		// The questions accept "IT경영학과" for "IT경영학"; explicit filters must agree with them.
+		if (!canonicalByNormalizedName.containsKey(normalized) && normalized.endsWith("학과")) {
+			String stem = normalized.substring(0, normalized.length() - 1);
+			if (canonicalByNormalizedName.containsKey(stem)) return canonicalByNormalizedName.get(stem);
+		}
 		return canonicalByNormalizedName.getOrDefault(
 				normalized,
 				department.trim().replaceAll("\\s+", " "));
@@ -67,7 +84,8 @@ public final class DepartmentDictionary {
 	}
 
 	public List<String> findMentionedIn(String question) {
-		String normalizedQuestion = normalize(question);
+		QuestionText text = QuestionText.from(question);
+		String normalizedQuestion = text.compact();
 		List<Mention> selected = new ArrayList<>();
 		for (String name : namesByLength) {
 			int fromIndex = 0;
@@ -79,7 +97,7 @@ public final class DepartmentDictionary {
 				int end = start + name.length();
 				boolean overlapsLongerMatch = selected.stream()
 						.anyMatch(mention -> mention.start() < end && start < mention.end());
-				if (!overlapsLongerMatch) {
+				if (!overlapsLongerMatch && hasLeftBoundary(text, start) && hasRightBoundary(text, end)) {
 					selected.add(new Mention(start, end, canonicalByNormalizedName.get(name)));
 				}
 				fromIndex = start + 1;
@@ -90,6 +108,57 @@ public final class DepartmentDictionary {
 				.map(Mention::canonicalName)
 				.distinct()
 				.toList();
+	}
+
+	private boolean hasLeftBoundary(QuestionText text, int start) {
+		if (start == 0 || text.spaceBefore(start)
+				|| !Character.isLetterOrDigit(text.compact().charAt(start - 1))) return true;
+		int tokenStart = start;
+		while (tokenStart > 0 && !text.spaceBefore(tokenStart)
+				&& Character.isLetterOrDigit(text.compact().charAt(tokenStart - 1))) tokenStart--;
+		String prefix = text.compact().substring(tokenStart, start);
+		return STUDENT_PREFIX.matcher(prefix).matches();
+	}
+
+	private boolean hasRightBoundary(QuestionText text, int end) {
+		for (String suffix : DEPARTMENT_SUFFIXES) {
+			for (String particle : PARTICLES) {
+				String ending = suffix + particle;
+				if (!text.compact().startsWith(ending, end)) continue;
+				int after = end + ending.length();
+				if (after == text.compact().length() || text.spaceBefore(after)
+						|| !Character.isLetter(text.compact().charAt(after))
+						|| QUESTION_TAIL.matcher(text.compact()).region(after, text.compact().length()).lookingAt()) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** Keep word breaks while allowing spaces/separators inside a registered name. */
+	private record QuestionText(String compact, List<Boolean> spaces) {
+		static QuestionText from(String question) {
+			String normalized = Normalizer.normalize(question, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+			StringBuilder compact = new StringBuilder();
+			List<Boolean> spaces = new ArrayList<>();
+			boolean space = false;
+			for (int i = 0; i < normalized.length(); i++) {
+				char character = normalized.charAt(i);
+				if (Character.isWhitespace(character)) {
+					space = true;
+				} else if (SEPARATORS.indexOf(character) < 0) {
+					compact.append(character);
+					spaces.add(space);
+					space = false;
+				}
+			}
+			return new QuestionText(compact.toString(), spaces);
+		}
+
+		boolean spaceBefore(int position) {
+			return position < spaces.size() && spaces.get(position);
+		}
 	}
 
 	/** Ignores case, spaces and the separators students type between "AI" and "SW" (·, •, ., - …). */

@@ -2,25 +2,12 @@ package com.hanshin.hsu_guide.retrieval;
 
 import com.hanshin.hsu_guide.document.domain.DocumentType;
 
-import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.function.Function;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 public final class QueryFilterResolver {
 
-	// Students write "2021학번" as well as "21학번" or "21년도 입학".
-	private static final Pattern ADMISSION_YEAR = Pattern.compile(
-			"(?<!\\d)((?:19|20|21)\\d{2}|\\d{2})(?!\\d)\\s*(?:학번|(?:년(?:도)?\\s*)?(?:에\\s*)?입학(?:년도|연도|년)?)");
-	private static final Pattern ACADEMIC_YEAR = Pattern.compile(
-			"(?<!\\d)((?:19|20|21)\\d{2}|\\d{2})(?!\\d)\\s*학년도");
-	private static final Pattern CALENDAR_YEAR = Pattern.compile(
-			"(?<!\\d)((?:19|20|21)\\d{2}|\\d{2})(?!\\d)\\s*(?:학년도|년(?:도)?)(?!\\s*(?:도\\s*)?입학)");
-	/** Two-digit years up to this value mean 20xx; larger ones mean 19xx (e.g. "99학번"). */
-	private static final int LAST_TWO_DIGIT_YEAR_IN_2000S = 79;
 	// Question keywords become a hard document-type filter only for graduation credit tables, whose
 	// admission-year tables must not be mixed with other documents. Other topics ("장학금", "복수전공",
 	// "규정", ...) are answered by several document types, so filtering on them hid valid answers in the
@@ -52,9 +39,7 @@ public final class QueryFilterResolver {
 				"질문에 여러 학과가 포함되어 검색 대상을 결정할 수 없습니다.",
 				departmentDictionary.findMentionedIn(question),
 				Function.identity());
-		Integer extractedAdmissionYear = extractYear(question, ADMISSION_YEAR, "admissionYear");
-		Integer extractedAcademicYear = extractYear(question,
-				AcademicCalendarQuery.from(question).active() ? CALENDAR_YEAR : ACADEMIC_YEAR, "academicYear");
+		QueryYears years = QueryYears.from(question);
 		List<DocumentType> extractedDocumentTypes = extractDocumentTypes(question);
 
 		String explicitDepartment = departmentDictionary.canonicalize(filters.department());
@@ -63,8 +48,8 @@ public final class QueryFilterResolver {
 				explicitDepartment,
 				extractedDepartment,
 				value -> departmentDictionary.canonicalize(value).replace(" ", ""));
-		Integer admissionYear = merge("admissionYear", filters.admissionYear(), extractedAdmissionYear, Function.identity());
-		Integer academicYear = merge("academicYear", filters.academicYear(), extractedAcademicYear, Function.identity());
+		Integer admissionYear = merge("admissionYear", filters.admissionYear(), years.admissionYear(), Function.identity());
+		Integer academicYear = merge("academicYear", filters.academicYear(), years.academicYear(), Function.identity());
 		List<DocumentType> documentTypes = mergeDocumentTypes(filters.documentTypes(), extractedDocumentTypes);
 
 		return new QueryCriteria(
@@ -73,27 +58,6 @@ public final class QueryFilterResolver {
 				academicYear,
 				documentTypes,
 				filters.referenceDate());
-	}
-
-	private Integer extractYear(String question, Pattern pattern, String field) {
-		Matcher matcher = pattern.matcher(question);
-		Set<Integer> years = new LinkedHashSet<>();
-		while (matcher.find()) {
-			years.add(fourDigitYear(matcher.group(1)));
-		}
-		return extractSingle(
-				field,
-				"질문에 서로 다른 " + field + " 조건이 포함되어 있습니다.",
-				new ArrayList<>(years),
-				Function.identity());
-	}
-
-	private static int fourDigitYear(String digits) {
-		int year = Integer.parseInt(digits);
-		if (digits.length() == 4) {
-			return year;
-		}
-		return year <= LAST_TWO_DIGIT_YEAR_IN_2000S ? 2000 + year : 1900 + year;
 	}
 
 	private List<DocumentType> extractDocumentTypes(String question) {

@@ -20,6 +20,49 @@ class QueryFilterResolverTest {
 			"국제경제학")));
 
 	@Test
+	void recognizesQueryYearsAcrossCalendarTopicsWithoutRankingHints() {
+		for (String question : List.of("2027년 2학기 수강신청 언제야", "2027년 개강 언제야",
+				"27년도 복학 신청 기간", "2027년 종강일", "2027년 등록금 납부 기간",
+				"2027년 휴학 신청 마감", "2027년 졸업식 날짜", "2027년 입학식 언제야",
+				"2027년 2학기 성적조회 언제야", "2027학년도 수강신청 일정")) {
+			assertThat(resolver.resolve(question, QueryFilters.empty()).academicYear()).as(question).isEqualTo(2027);
+		}
+	}
+
+	@Test
+	void excludesTheEntireAdmissionExpressionFromCalendarYears() {
+		for (String admission : List.of("2023학번", "2023년 입학", "2023년도 입학", "2023년에 입학했는데",
+				"23년도에 입학했는데", "2023학년도 입학생인데")) {
+			var question = admission + " 2027년 수강신청 언제야";
+			var criteria = resolver.resolve(question, QueryFilters.empty());
+			assertThat(criteria.admissionYear()).as(question).isEqualTo(2023);
+			assertThat(criteria.academicYear()).as(question).isEqualTo(2027);
+			assertThat(resolver.resolve(admission + " 성적조회 언제야", QueryFilters.empty()).academicYear())
+					.as(admission).isNull();
+		}
+	}
+
+	@Test
+	void doesNotTurnDurationsOrPolicyStartYearsIntoCalendarFilters() {
+		for (String question : List.of("휴학은 몇 년까지 가능해?", "10년 동안 휴학하면 복학 언제 가능해?",
+				"2025년부터 시작된 제도야?", "2025년부터 시행된 수강신청 제도야?",
+				"2025년에 개정된 수강신청 규정은 언제부터 적용돼?", "2025년 신설된 전공이야?",
+				"2023년 입학 성적조회 언제야", "2023학번 수강신청 언제야")) {
+			assertThat(resolver.resolve(question, QueryFilters.empty()).academicYear()).as(question).isNull();
+		}
+	}
+
+	@Test
+	void preservesCalendarYearConflictsAndExplicitFilters() {
+		assertThatThrownBy(() -> resolver.resolve("2026년과 2027년 수강신청 일정", QueryFilters.empty()))
+				.isInstanceOf(QueryFilterConflictException.class).hasMessageContaining("academicYear");
+		var filters = new QueryFilters(null, null, 2026, List.of(), null);
+		assertThatThrownBy(() -> resolver.resolve("2027년 개강 언제야", filters))
+				.isInstanceOf(QueryFilterConflictException.class).hasMessageContaining("academicYear");
+		assertThat(resolver.resolve("2026년 수강신청 일정", filters).academicYear()).isEqualTo(2026);
+	}
+
+	@Test
 	void recognizes_calendar_years_without_turning_an_admission_year_into_a_calendar_year() {
 		assertThat(resolver.resolve("2026년 2학기 성적조회 언제야", QueryFilters.empty()).academicYear())
 				.isEqualTo(2026);

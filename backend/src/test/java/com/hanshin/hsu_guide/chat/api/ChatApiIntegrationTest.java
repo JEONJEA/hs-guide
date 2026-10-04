@@ -65,6 +65,64 @@ class ChatApiIntegrationTest extends PostgresIntegrationTestSupport {
 	}
 
 	@Test
+	void keepsItManagementDistinctThroughClarificationAndDatabaseFiltering() throws Exception {
+		insertReadyChunk("IT경영학 전공 안내", "GRADUATION_REQUIREMENTS", "IT경영학 60 36 130", 3, 3);
+		insertReadyChunk("경영학 전공 안내", "GRADUATION_REQUIREMENTS", "경영학 60 36 130", 3, 3);
+		jdbcTemplate.update("UPDATE documents SET department = ?, admission_year_from = 2019, admission_year_to = 2022 WHERE title = ?",
+				"IT경영학", "IT경영학 전공 안내");
+		jdbcTemplate.update("UPDATE documents SET department = ? WHERE title = ?", "경영학", "경영학 전공 안내");
+		var first = mockMvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"question\":\"IT경영학과 졸업학점 알려줘\"}"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.status").value("NEEDS_CLARIFICATION"))
+				.andExpect(jsonPath("$.clarification.resolvedFilters.department").value("IT경영학"))
+				.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		var clarification = objectMapper.readTree(first).get("clarification");
+		mockMvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(java.util.Map.of("question", "21학번", "clarification", clarification))))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ANSWERED"))
+				.andExpect(jsonPath("$.sources[0].document").value("IT경영학 전공 안내"));
+		assertThat(answerGenerator.context.criteria().department()).isEqualTo("IT경영학");
+		assertThat(answerGenerator.context.criteria().admissionYear()).isEqualTo(2021);
+		assertThat(answerGenerator.context.sources()).hasSize(1);
+	}
+
+	@Test
+	void asksAboutUnknownDepartmentsInsteadOfSearchingForASubstring() throws Exception {
+		mockMvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"question\":\"문화경영학과 21학번 졸업학점 알려줘\"}"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.status").value("NEEDS_CLARIFICATION"))
+				.andExpect(jsonPath("$.clarification.missingFields[0]").value("department"));
+		assertThat(embeddingClient.calls).isZero();
+		assertThat(answerGenerator.calls).isZero();
+	}
+
+	@Test
+	void filtersRegistrationAndOpeningDatesByBothDocumentAndChunkYears() throws Exception {
+		insertReadyChunk("2026년 학사일정", "2026년 수강신청·개강 일정", 1, 1);
+		insertReadyChunk("연간 학사일정", "2027년 수강신청·개강 일정", 2, 2);
+		jdbcTemplate.update("UPDATE documents SET academic_year = 2026 WHERE title = '2026년 학사일정'");
+		jdbcTemplate.update("UPDATE document_chunks SET metadata = '{\"academicYear\":2027}'::jsonb "
+				+ "WHERE document_id = (SELECT id FROM documents WHERE title = '연간 학사일정')");
+		for (String question : List.of("2027년 수강신청 언제야", "2027년 개강 언제야",
+				"2023년에 입학했는데 2027년 수강신청 언제야")) {
+			mockMvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
+					.content(objectMapper.writeValueAsString(java.util.Map.of("question", question))))
+					.andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ANSWERED"))
+					.andExpect(jsonPath("$.sources[0].document").value("연간 학사일정"))
+					.andExpect(jsonPath("$.sources[0].pageStart").value(2));
+			assertThat(answerGenerator.context.criteria().academicYear()).isEqualTo(2027);
+			assertThat(answerGenerator.context.sources()).hasSize(1);
+		}
+		assertThat(answerGenerator.context.criteria().admissionYear()).isEqualTo(2023);
+		answerGenerator.reset();
+		mockMvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"question\":\"2028년 수강신청 언제야\"}"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.status").value("INSUFFICIENT_EVIDENCE"))
+				.andExpect(jsonPath("$.sources").isEmpty());
+		assertThat(answerGenerator.calls).isZero();
+	}
+
+	@Test
 	void attendanceChoicesCalculateWithoutEmbeddingOrGenerationAndKeepTheStoredSource() throws Exception {
 		insertAttendance();
 		var first = mockMvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
