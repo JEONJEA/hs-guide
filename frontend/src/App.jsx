@@ -9,6 +9,7 @@ const MISSING_FIELD_HINTS = {
   department: "학과 (예: 컴퓨터공학부, 사복)",
   admissionYear: "입학 연도 (예: 21학번)",
   weeklySessions: "주당 수업 횟수",
+  linkTarget: "찾으려는 기관이나 페이지 이름 (예: SW중심사업단, IPP사업단)",
 };
 
 const ERROR_TITLES = {
@@ -96,6 +97,16 @@ function SourceCard({ source }) {
   );
 }
 
+function OfficialLinkCard({ link }) {
+  return (
+    <a className="source-card official-link-card" href={link.url} target="_blank" rel="noopener noreferrer">
+      <span className="source-card__icon"><LinkIcon /></span>
+      <span><strong>{link.title}</strong><small>공식 페이지 · 바로가기</small></span>
+      <span className="source-card__arrow" aria-hidden="true">↗</span>
+    </a>
+  );
+}
+
 function Message({ message, isActiveClarification, isLoading, onChoose, onRetry, onStartNewQuestion }) {
   if (message.role === "user") {
     return <div className="message message--user">{message.text}</div>;
@@ -133,7 +144,7 @@ function Message({ message, isActiveClarification, isLoading, onChoose, onRetry,
         <div className={`message message--assistant${statusClass}`}>
           {message.demo && <span className="message__label">데모 응답 · 실제 문서 검색 결과가 아닙니다</span>}
           {message.status === "INSUFFICIENT_EVIDENCE" && (
-            <span className="message__label">공식 문서에서 찾지 못했어요</span>
+            <span className="message__label">공식 자료에서 찾지 못했어요</span>
           )}
           {message.status === "NEEDS_CLARIFICATION" && <span className="message__label">추가 정보가 필요해요</span>}
           {message.text}
@@ -144,14 +155,14 @@ function Message({ message, isActiveClarification, isLoading, onChoose, onRetry,
               ))}
             </ul>
           )}
-          {message.status === "INSUFFICIENT_EVIDENCE" && (
-            <small className="message__hint">질문을 더 구체적으로 적거나 학교 홈페이지 학사공지를 확인해 주세요.</small>
+          {message.status === "INSUFFICIENT_EVIDENCE" && !message.links?.length && (
+            <small className="message__hint">기관·학과·학번 등 필요한 이름과 조건을 구체적으로 적거나 공식 홈페이지를 확인해 주세요.</small>
           )}
         </div>
         {isActiveClarification && (
           <div className="clarify-actions">
             {message.choices?.length > 0 ? (
-              <div className="clarification-choices" role="group" aria-label="주당 수업 횟수 선택">
+              <div className="clarification-choices" role="group" aria-label={message.missingFields?.includes("linkTarget") ? "공식 링크 대상 선택" : "추가 질문 선택지"}>
                 {message.choices.map((choice, index) => (
                   <button
                     key={choice.value}
@@ -176,6 +187,12 @@ function Message({ message, isActiveClarification, isLoading, onChoose, onRetry,
             {message.sources.map((source, index) => (
               <SourceCard key={`${source.document}-${source.pageStart}-${index}`} source={source} />
             ))}
+          </div>
+        )}
+        {message.links?.length > 0 && (
+          <div className="sources official-links">
+            <span className="sources__label">공식 바로가기</span>
+            {message.links.map((link) => <OfficialLinkCard key={link.id} link={link} />)}
           </div>
         )}
       </div>
@@ -220,6 +237,7 @@ function demoAnswer() {
 function placeholderFor(clarification) {
   if (!clarification) return "궁금한 내용을 입력해 주세요";
   const fields = clarification.missingFields ?? [];
+  if (fields.includes("linkTarget")) return "예: SW중심사업단 또는 IPP사업단";
   if (fields.includes("weeklySessions")) return "위의 수업 횟수 버튼을 선택해 주세요";
   if (fields.includes("department") && fields.includes("admissionYear")) return "예: 사복 23학번";
   if (fields.includes("department")) return "학과를 알려주세요 (예: 컴퓨터공학부)";
@@ -290,6 +308,7 @@ export default function App() {
           text: result.answer,
           status: result.status,
           sources: result.sources ?? [],
+          links: result.links ?? [],
           missingFields: result.clarification?.missingFields ?? [],
           choices: result.clarification?.choices ?? [],
         },

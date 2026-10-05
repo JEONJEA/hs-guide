@@ -5,6 +5,7 @@ import com.hanshin.hsu_guide.chat.prompt.GroundedAnswerPromptBuilder;
 import com.hanshin.hsu_guide.retrieval.QueryFilterResolver;
 import com.hanshin.hsu_guide.retrieval.RetrievalProperties;
 import com.hanshin.hsu_guide.retrieval.RetrievalService;
+import com.hanshin.hsu_guide.link.application.OfficialLinkService;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -67,7 +68,8 @@ public class ChatConfiguration {
 			CitationValidator citationValidator,
 			RetrievalProperties retrievalProperties,
 			Clock hsuClock,
-			AttendanceAssistant attendanceAssistant) {
+			AttendanceAssistant attendanceAssistant,
+			OfficialLinkService officialLinkService) {
 		return new ChatService(
 				filterResolver,
 				clarificationPolicy,
@@ -76,6 +78,7 @@ public class ChatConfiguration {
 				citationValidator,
 				retrievalProperties,
 				hsuClock,
-				attendanceAssistant);
+				attendanceAssistant,
+				officialLinkService);
 	}
 }

@@ -21,8 +21,8 @@ public record ChatClarification(
 		@Schema(example = "컴퓨터공학부 졸업요건 알려줘")
 		String originalQuestion,
 
-		@Schema(description = "아직 알 수 없는 조건의 filters 필드명", example = "[\"admissionYear\"]")
-		List<String> missingFields,
+		@Schema(description = "아직 알 수 없는 조건 또는 링크 대상(linkTarget)", example = "[\"admissionYear\"]")
+		@Size(max = 8) List<@NotBlank @Size(max = 100) String> missingFields,
 
 		@Valid
 		ChatFilters resolvedFilters,
@@ -44,7 +44,8 @@ public record ChatClarification(
 				state.originalQuestion(),
 				state.missingFields(),
 				ChatFilters.from(state.resolvedFilters()),
-				state.missingFields().contains(AttendanceAssistant.WEEKLY_SESSIONS)
+				!state.choices().isEmpty() ? state.choices().stream().map(choice -> new Choice(choice.label(), choice.value())).toList()
+				: state.missingFields().contains(AttendanceAssistant.WEEKLY_SESSIONS)
 						? List.of(new Choice("주 1회", "주 1회"), new Choice("주 2회", "주 2회"),
 								new Choice("수업시간이 서로 달라요", "수업시간이 서로 달라요"))
 						: List.of());
@@ -53,6 +54,6 @@ public record ChatClarification(
 	public FollowUp toFollowUp() {
 		return new FollowUp(
 				originalQuestion,
-				resolvedFilters == null ? null : resolvedFilters.toQueryFilters());
+				resolvedFilters == null ? null : resolvedFilters.toQueryFilters(), missingFields);
 	}
 }

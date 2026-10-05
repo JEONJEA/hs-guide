@@ -6,6 +6,7 @@ import com.hanshin.hsu_guide.retrieval.QueryFilterResolver;
 import com.hanshin.hsu_guide.retrieval.QueryFilters;
 import com.hanshin.hsu_guide.retrieval.RetrievalProperties;
 import com.hanshin.hsu_guide.retrieval.RetrievalResponse;
+import com.hanshin.hsu_guide.link.application.OfficialLinkService;
 
 import java.time.Clock;
 import java.time.LocalDate;
@@ -25,6 +26,7 @@ public final class ChatService {
 	private final RetrievalProperties retrievalProperties;
 	private final Clock clock;
 	private final AttendanceAssistant attendanceAssistant;
+	private final OfficialLinkService officialLinkService;
 
 	public ChatService(
 			QueryFilterResolver filterResolver,
@@ -42,6 +44,15 @@ public final class ChatService {
 			com.hanshin.hsu_guide.retrieval.RetrievalService retrievalService,
 			GroundedAnswerGenerator answerGenerator, CitationValidator citationValidator,
 			RetrievalProperties retrievalProperties, Clock clock, AttendanceAssistant attendanceAssistant) {
+		this(filterResolver, clarificationPolicy, retrievalService, answerGenerator, citationValidator,
+				retrievalProperties, clock, attendanceAssistant, null);
+	}
+
+	public ChatService(QueryFilterResolver filterResolver, ClarificationPolicy clarificationPolicy,
+			com.hanshin.hsu_guide.retrieval.RetrievalService retrievalService,
+			GroundedAnswerGenerator answerGenerator, CitationValidator citationValidator,
+			RetrievalProperties retrievalProperties, Clock clock, AttendanceAssistant attendanceAssistant,
+			OfficialLinkService officialLinkService) {
 		this.filterResolver = filterResolver;
 		this.clarificationPolicy = clarificationPolicy;
 		this.retrievalService = retrievalService;
@@ -50,6 +61,7 @@ public final class ChatService {
 		this.retrievalProperties = retrievalProperties;
 		this.clock = clock;
 		this.attendanceAssistant = attendanceAssistant;
+		this.officialLinkService = officialLinkService;
 	}
 
 	public ChatOutcome answer(String question, QueryFilters filters) {
@@ -57,6 +69,21 @@ public final class ChatService {
 	}
 
 	public ChatOutcome answer(String question, QueryFilters filters, FollowUp followUp) {
+		if (officialLinkService != null) {
+			ChatOutcome linkAnswer = officialLinkService.tryAnswer(question, followUp);
+			if (linkAnswer != null) return linkAnswer;
+		}
+		ChatOutcome outcome = answerContent(question, filters, followUp);
+		if (officialLinkService == null) return outcome;
+		String linkQuestion = question;
+		if (followUp != null && (statesCondition(filterResolver.resolve(question, filters))
+				|| followUp.missingFields().contains(AttendanceAssistant.WEEKLY_SESSIONS))) {
+			linkQuestion = followUp.originalQuestion() + "\n" + question;
+		}
+		return outcome.withLinks(officialLinkService.relatedLinks(linkQuestion));
+	}
+
+	private ChatOutcome answerContent(String question, QueryFilters filters, FollowUp followUp) {
 		if (attendanceAssistant != null) {
 			ChatOutcome attendance = attendanceAssistant.tryAnswer(question, filters, followUp);
 			if (attendance != null) return attendance;

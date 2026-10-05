@@ -4,6 +4,7 @@ tmp/
 backend/.gradle/
 backend/build/
 backend/build-verify/
+backend/build-links/
 frontend/node_modules/
 frontend/dist/
 .env

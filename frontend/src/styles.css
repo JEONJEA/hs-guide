@@ -646,6 +646,21 @@ a.source-card:hover {
   background: #f4effa;
 }
 
+.official-link-card {
+  border-color: #d6e5ee;
+  background: #f5fafc;
+}
+
+.official-link-card .source-card__icon {
+  color: #28728a;
+  background: #e0f0f5;
+}
+
+a.official-link-card:hover {
+  border-color: #a7cbd8;
+  background: #edf6f9;
+}
+
 .chat-footer {
   padding: 13px 16px 10px;
   border-top: 1px solid #eeeaf3;

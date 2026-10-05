@@ -1,6 +1,6 @@
 # HSU Guide
 
-한신대학교 공식 문서를 근거로 학사 질문에 답하고, 답변에 사용한 문서와 페이지를 함께 보여주는 RAG MVP입니다. 구현 범위와 단계는 [`docs/PLAN.md`](docs/PLAN.md), 계약은 [`docs/SPEC.md`](docs/SPEC.md)를 기준으로 합니다.
+한신대학교 공식 문서를 근거로 학사 질문에 답하고, 답변에 사용한 문서와 페이지를 함께 보여주는 RAG MVP입니다. 등록된 공식 홈페이지는 PDF 없이 바로 안내합니다. 구현 범위와 단계는 [`docs/PLAN.md`](docs/PLAN.md), 계약은 [`docs/SPEC.md`](docs/SPEC.md)를 기준으로 합니다.
 
 현재 초기 등록 대상 PDF 9개의 적용 범위와 공식 출처는 [`docs/INITIAL_DOCUMENTS.md`](docs/INITIAL_DOCUMENTS.md), 기계 판독용 값은 [`docs/document-metadata.yaml`](docs/document-metadata.yaml)에 정리되어 있습니다.
 
@@ -65,6 +65,9 @@ docker compose ps
 4. 처리 시도 번호·시작 시각을 추가해 실패 및 중단 문서의 재처리 지원
 5. 검토한 2026 대학생활 가이드북 구간의 입학 연도 범위 보정 (embedding 유지)
 6. 검토한 가이드북 구간의 제도별 상위 제목 복원 및 제목만 있는 chunk의 검색 제외 (본문·embedding 유지)
+7. 교내 전화번호 문서 출처 URL의 추적 파라미터 제거
+8. PDF와 별도로 공식 링크를 저장하는 `official_links` 테이블 생성
+9. SW중심대학사업단과 IPP사업단 홈페이지 초기 등록
 
 ```powershell
 $env:OPENAI_API_KEY = '실제 키'
@@ -120,9 +123,9 @@ DB만 중지할 때는 `docker compose down`을 사용합니다. 저장 데이�
 
 응답 상태는 다음 세 가지입니다.
 
-- `ANSWERED`: 하나 이상의 검증된 출처가 있는 답변
+- `ANSWERED`: 검증된 PDF 출처가 있는 내용 답변 또는 등록된 공식 링크 안내
 - `INSUFFICIENT_EVIDENCE`: 검색 결과가 없거나 답변·인용을 검증할 수 없음
-- `NEEDS_CLARIFICATION`: 졸업요건처럼 적용 대상을 결정할 학과 또는 입학 연도가 부족함
+- `NEEDS_CLARIFICATION`: 적용 조건이나 공식 링크 대상이 부족함
 
 `NEEDS_CLARIFICATION` 응답에는 `clarification`(원래 질문, 빠진 조건, 해석한 조건)이 들어 있습니다. 학생의 다음 입력과 함께 이 값을 그대로 보내면 서버가 원래 질문에 이어 처리합니다. 서버는 대화를 저장하지 않습니다. 정정된 조건은 다음 턴에도 유지하고 최종 조건을 모델에 별도로 전달합니다. 일반 졸업요건·부전공 질문은 안내 문서도 검색하며, 졸업학점표에 한정할 수 있는 질문에만 자동 문서 유형 필터를 적용합니다.
 
@@ -138,6 +141,26 @@ DB만 중지할 때는 `docker compose down`을 사용합니다. 저장 데이�
 ```
 
 `sources`에는 실제 검색된 chunk에서 조립한 문서명, `pageStart`, `pageEnd`와 `sourceUrl`만 반환됩니다. 같은 문서·페이지 범위는 중복 제거됩니다. 검색된 문서 본문은 신뢰하지 않는 데이터로 user message에 격리하며, system message 변경 지시는 따르지 않도록 구성합니다.
+
+### PDF 없는 공식 링크 안내
+
+| 질문 예시 | 동작 |
+|---|---|
+| `sW중심대학 홈페이지 어디야?` | SW 공식 홈페이지 반환 |
+| `한신대 IPP 사업단 링크 알려줘` | IPP 공식 홈페이지 반환 |
+| `사업단 홈페이지 알려줘` | SW·IPP 대상 선택지 제공 |
+| `SW사업단 신청 마감일과 홈페이지 링크 알려줘` | PDF 검색으로 내용 답변을 만들고 공식 링크 첨부 |
+| `SW사업단 방문 주소 알려줘` | 기존 문서 검색 |
+
+초기 URL은 [SW중심대학사업단](https://swuniv.hs.ac.kr/)과 [IPP사업단](https://ipp.hs.ac.kr/index.do)입니다. 사용자가 제공한 URL이며, 서버는 실시간 접속 확인이나 웹페이지 본문 수집을 수행하지 않습니다.
+
+링크 요청은 임베딩 전에 로컬 규칙으로 분류합니다. 순수 링크 질문은 질문 임베딩·생성 모델 호출 없이 활성 링크의 제목·별칭을 조회합니다. 링크 전용 응답은 `sources: []`, `links: [{id, title, url}]`, `retrieval: {topK: 0, returnedChunkCount: 0}`입니다. 모든 응답에 `links` 배열을 반환하며 관련 링크가 없으면 빈 배열입니다. 혼합 질문의 내용은 PDF 근거가 있어야 답변할 수 있습니다.
+
+대상이 모호하면 `missingFields: ["linkTarget"]`과 `choices`를 반환합니다. 선택한 제목을 다음 `question`에 넣고 직전 `clarification`을 함께 보내면 DB에서 다시 조회합니다. 선택지의 URL을 신뢰하지 않습니다.
+
+링크를 추가하려면 `official_links`에 제목, `canonical_url`, `link_type`, `aliases`를 등록합니다. 유형은 `HOMEPAGE`, `INFORMATION`, `APPLICATION`이며, 여러 항목에 같은 별칭이 있으면 추가 질문합니다. `is_active=false`로 비활성화하고 수정 시 `updated_at=CURRENT_TIMESTAMP`도 갱신합니다. `last_verified_at`은 실제 URL을 확인한 경우에만 기록합니다. 허용 호스트는 `application.yaml`의 `hsu.links.allowed-hosts`에서 관리하며, HTTPS와 정확한 호스트 일치를 확인한 링크만 반환합니다. 새 기관을 등록할 때 호스트도 추가해야 합니다.
+
+공식 링크에는 PDF 파일, 청크, 임베딩이 필요하지 않습니다. 현재 등록 방식은 Flyway migration 또는 관리 SQL이며, 링크 관리 화면은 없습니다. 질문 분류는 규칙 기반이므로 새로운 표현이 필요하면 `OfficialLinkQueryParser`를 보완합니다.
 
 ## RAG 평가
 

@@ -31,6 +31,8 @@ springdoc:
     path: /swagger-ui.html
 
 hsu:
+  links:
+    allowed-hosts: www.hs.ac.kr,hs.ac.kr,portal.hs.ac.kr,swuniv.hs.ac.kr,ipp.hs.ac.kr
   attendance:
     semester-weeks: ${HSU_ATTENDANCE_SEMESTER_WEEKS:15}
   embedding:

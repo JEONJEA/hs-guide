@@ -45,9 +45,10 @@ class DatabaseMigrationIntegrationTest extends PostgresIntegrationTestSupport {
 
 		assertThat(extensionVersion).isNotBlank();
 		assertThat(embeddingType).isEqualTo("vector(1536)");
-		assertThat(successfulMigrations).isEqualTo(7);
+		assertThat(successfulMigrations).isEqualTo(9);
 		assertThat(tableExists("documents")).isTrue();
 		assertThat(tableExists("document_chunks")).isTrue();
+		assertThat(tableExists("official_links")).isTrue();
 	}
 
 	@Test

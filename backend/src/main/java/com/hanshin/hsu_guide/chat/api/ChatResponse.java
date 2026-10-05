@@ -12,7 +12,9 @@ public record ChatResponse(
 		List<ChatSourceResponse> sources,
 		RetrievalSummaryResponse retrieval,
 		@Schema(description = "status가 NEEDS_CLARIFICATION일 때만 값이 있다", nullable = true)
-		ChatClarification clarification) {
+		ChatClarification clarification,
+		@Schema(description = "등록된 공식 바로가기. PDF 답변 근거인 sources와 별도다.")
+		List<ChatLinkResponse> links) {
 
 	public static ChatResponse from(ChatOutcome outcome) {
 		return new ChatResponse(
@@ -20,6 +22,7 @@ public record ChatResponse(
 				outcome.status(),
 				outcome.sources().stream().map(ChatSourceResponse::from).toList(),
 				RetrievalSummaryResponse.from(outcome.retrieval()),
-				ChatClarification.from(outcome.clarification()));
+				ChatClarification.from(outcome.clarification()),
+				outcome.links().stream().map(ChatLinkResponse::from).toList());
 	}
 }

@@ -65,6 +65,70 @@ class ChatApiIntegrationTest extends PostgresIntegrationTestSupport {
 	}
 
 	@Test
+	void returnsBothOfficialHomepagesWithoutEmbeddingOrGeneration() throws Exception {
+		for (var entry : java.util.Map.of("sW중심대학 홈페이지 어디야?", "https://swuniv.hs.ac.kr/",
+				"한신대 IPP 사업단 링크 알려줘", "https://ipp.hs.ac.kr/index.do").entrySet()) {
+			mockMvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
+					.content(objectMapper.writeValueAsString(java.util.Map.of("question", entry.getKey()))))
+					.andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ANSWERED"))
+					.andExpect(jsonPath("$.sources").isEmpty())
+					.andExpect(jsonPath("$.links[0].url").value(entry.getValue()))
+					.andExpect(jsonPath("$.retrieval.topK").value(0));
+		}
+		assertThat(embeddingClient.calls).isZero();
+		assertThat(answerGenerator.calls).isZero();
+	}
+
+	@Test
+	void continuesLinkTargetClarificationAndChecksWhetherTheLinkIsStillActive() throws Exception {
+		var first = mockMvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"question\":\"사업단 홈페이지 어디야?\"}"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.status").value("NEEDS_CLARIFICATION"))
+				.andExpect(jsonPath("$.clarification.missingFields[0]").value("linkTarget"))
+				.andExpect(jsonPath("$.clarification.choices.length()").value(2))
+				.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		var clarification = objectMapper.readTree(first).get("clarification");
+		String request = objectMapper.writeValueAsString(java.util.Map.of("question", "IPP사업단이요", "clarification", clarification));
+		mockMvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON).content(request))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.links[0].url").value("https://ipp.hs.ac.kr/index.do"));
+		jdbcTemplate.update("UPDATE official_links SET is_active = FALSE WHERE canonical_url = ?", "https://ipp.hs.ac.kr/index.do");
+		try {
+			mockMvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON).content(request))
+					.andExpect(status().isOk()).andExpect(jsonPath("$.status").value("INSUFFICIENT_EVIDENCE"))
+					.andExpect(jsonPath("$.links").isEmpty());
+		} finally {
+			jdbcTemplate.update("UPDATE official_links SET is_active = TRUE WHERE canonical_url = ?", "https://ipp.hs.ac.kr/index.do");
+		}
+		assertThat(embeddingClient.calls).isZero();
+		assertThat(answerGenerator.calls).isZero();
+	}
+
+	@Test
+	void searchesContentAndAddsOfficialLinksToMixedQuestions() throws Exception {
+		insertReadyChunk("사업단 모집 안내", "GUIDE", "모집 마감일은 10월 18일입니다.", 1, 1);
+		mockMvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"question\":\"SW사업단 모집 마감일과 홈페이지 링크 알려줘\"}"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ANSWERED"))
+				.andExpect(jsonPath("$.sources[0].document").value("사업단 모집 안내"))
+				.andExpect(jsonPath("$.links[0].url").value("https://swuniv.hs.ac.kr/"));
+		assertThat(embeddingClient.calls).isEqualTo(1);
+		assertThat(answerGenerator.calls).isEqualTo(1);
+	}
+
+	@Test
+	void returnsNoLinkForUnknownTargetsAndKeepsPhysicalAddressQueriesInRag() throws Exception {
+		mockMvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"question\":\"미등록기관 홈페이지 알려줘\"}"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.status").value("INSUFFICIENT_EVIDENCE"))
+				.andExpect(jsonPath("$.links").isEmpty());
+		assertThat(embeddingClient.calls).isZero();
+		mockMvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"question\":\"SW사업단 방문 주소 알려줘\"}"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.links").isEmpty());
+		assertThat(embeddingClient.calls).isEqualTo(1);
+	}
+
+	@Test
 	void keepsItManagementDistinctThroughClarificationAndDatabaseFiltering() throws Exception {
 		insertReadyChunk("IT경영학 전공 안내", "GRADUATION_REQUIREMENTS", "IT경영학 60 36 130", 3, 3);
 		insertReadyChunk("경영학 전공 안내", "GRADUATION_REQUIREMENTS", "경영학 60 36 130", 3, 3);

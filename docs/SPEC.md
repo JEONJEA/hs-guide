@@ -1,7 +1,7 @@
 # Specification: HSU Guide MVP
 
 - 상태: Draft
-- 최종 수정일: 2026-10-01
+- 최종 수정일: 2026-10-05
 - 상위 의도: [INTENT.md](./INTENT.md)
 - 구현 계획: [PLAN.md](./PLAN.md)
 
@@ -19,6 +19,8 @@ MVP는 다음 사용자 흐름을 완성한다.
   → pgvector 저장
 
 자연어 질문
+  → 공식 링크 요청이면 DB 조회·대상 추가 질문·바로가기 반환
+  → 내용 질문이면 아래 검색 흐름 진행
   → 질문 조건 해석
   → 질문 embedding 생성
   → metadata filter + vector search
@@ -584,7 +586,7 @@ MVP 화면은 두 흐름만 제공한다.
 2. 질문 및 답변 (화면 우측 하단 플로팅 챗봇)
    - 플로팅 버튼을 누르면 작은 대화창이 열린다. 모바일 폭에서도 쓸 수 있어야 한다.
    - 질문 입력, 선택적인 학과·입학년도 filter 입력
-   - 답변 상태별 표시: `ANSWERED`는 답변과 출처, `INSUFFICIENT_EVIDENCE`는 확인할 수 없다는 안내, `NEEDS_CLARIFICATION`은 추가 질문과 `missingFields`에 맞는 입력 안내
+   - 답변 상태별 표시: `ANSWERED`는 답변과 PDF 출처 또는 공식 링크, `INSUFFICIENT_EVIDENCE`는 확인할 수 없다는 안내, `NEEDS_CLARIFICATION`은 추가 질문과 `missingFields`에 맞는 입력 안내
    - `NEEDS_CLARIFICATION` 다음 입력에는 직전 응답의 `clarification`을 그대로 함께 보낸다(6.3). 학생이 새 질문을 시작하면 보내지 않는다.
    - 출처는 문서명과 페이지로 표시하고, 누르면 공식 원본을 새 창에서 연다.
    - 로딩, 네트워크 오류, `400`/`503` 오류를 구분해 표시한다.
@@ -600,7 +602,7 @@ MVP 화면은 두 흐름만 제공한다.
 - PDF 한 건을 등록하면 페이지 정보가 있는 chunk와 embedding이 저장된다.
 - 문서 목록 API에서 등록 결과를 확인할 수 있다.
 - 질문 API가 metadata-filtered Top-K 검색 결과만으로 답변한다.
-- 답변의 모든 출처가 실제 검색된 chunk의 문서와 페이지로 검증된다.
+- 내용 답변의 모든 PDF 출처가 실제 검색된 chunk의 문서와 페이지로 검증된다. 홈페이지 안내의 링크는 등록된 활성 공식 URL이어야 한다.
 - 근거가 없는 질문과 적용 조건이 부족한 질문을 추측으로 답하지 않는다.
 - 단위·통합 테스트가 통과한다.
 - 20~30개 평가 세트를 실행하고 설정과 지표가 기록된다.
@@ -619,5 +621,31 @@ MVP 화면은 두 흐름만 제공한다.
 - 평가 데이터는 회귀 45문항과 별도 홀드아웃 10문항으로 분리한다. `followUpAnswers`는 여러 후속 턴을 순서대로 진행하며 `followUpAnswer`와 동시에 쓸 수 없다.
 - `expectedFacts`는 문장 안의 대상·항목·범위 패턴과 정확한 값·단위를 검사한다. 숫자 부분 문자열 및 일부 부정문 오탐을 줄이는 보조 검사이며 의미적 함의나 모든 예외를 증명하지 않는다. 실제 답변과 인용 원문을 수동 비교한다.
 - V7은 `교내 전화번호`의 출처 URL에서 등록 시 붙은 `utm_source=chatgpt.com`만 지운다(문서 행과 chunk metadata의 `sourceUrl` 모두). 본문·embedding·chunk id는 바꾸지 않으며 범용 metadata 편집 기능은 두지 않는다.
+
+## 공식 링크 안내 (2026-10-05)
+
+### 저장 계약
+
+V8에서 PDF 테이블과 별도로 `official_links`를 만든다. 필드는 `id`, `title`, `canonical_url`, `link_type`, `aliases TEXT[]`, `description`, `category`, `is_active`, `last_verified_at`, `created_at`, `updated_at`이다. URL은 유일하고 공백 없는 HTTPS 문자열이어야 하며, 유형은 `HOMEPAGE`, `INFORMATION`, `APPLICATION`이다. 서버가 반환할 때 허용된 공식 호스트, userinfo 없음, 기본 HTTPS 포트도 검사한다. 활성 항목만 조회하고 임베딩이나 PDF 청크를 생성하지 않는다.
+
+V9는 사용자가 제공한 SW중심대학사업단 `https://swuniv.hs.ac.kr/`와 IPP사업단 `https://ipp.hs.ac.kr/index.do`를 등록한다. 실시간 URL 확인을 수행하지 않아 `last_verified_at`은 NULL이다. 관리 SQL로 수정할 때 `updated_at`도 갱신한다.
+
+### 요청 분기와 응답
+
+`OfficialLinkQueryParser`는 홈페이지·사이트·URL·링크 등 이동 표현과 신청 방법·마감일·위치 등 내용 표현을 함께 검사한다. `ChatService.answer()`는 순수 링크 질문을 기존 조건 해석과 임베딩 전에 `OfficialLinkService`로 처리한다. 제목과 별칭의 공백·대소문자를 정규화하고 이름 경계를 확인한다. 사용자 입력 URL이나 생성 모델 출력에서 반환 URL을 만들지 않는다.
+
+- 단일 후보: `ANSWERED`, `sources=[]`, `links=[{id,title,url}]`, 검색 요약은 두 값 모두 0.
+- 대상 미지정 또는 복수 후보: `NEEDS_CLARIFICATION`, `missingFields=["linkTarget"]`, DB 후보 제목을 선택지로 제공.
+- 구체적인 대상의 등록 링크 없음: `INSUFFICIENT_EVIDENCE`, `sources=[]`, `links=[]`. 임베딩과 생성 호출 없음.
+- 일반 내용 질문: 기존 출결 계산 또는 조건 확인·임베딩·PDF 검색·출처 검증.
+- 내용과 링크를 함께 묻는 질문: 기존 내용 답변에 단일 후보 링크를 첨부. PDF 근거가 없으면 상태는 `INSUFFICIENT_EVIDENCE`를 유지하고 링크만 제공할 수 있다.
+
+모든 채팅 응답에 `links` 배열을 포함하며, PDF 출처인 `sources`와 별도로 표시한다. 관련 링크를 내용 답변의 인용 근거로 인정하지 않는다. 링크는 새 창에서 열며 페이지 번호를 표시하지 않는다.
+
+### 후속 질문
+
+`FollowUp`은 `missingFields`를 보존한다. 링크 대상 후속 질문은 원래 질문이 순수 링크 요청인지 다시 확인하고, 새 대상 이름이나 선택지 제목으로 활성 DB 데이터를 재조회한다. 비활성화되거나 허용 호스트를 벗어난 링크를 반환하지 않는다. 클라이언트가 보낸 `choices`는 조회 근거가 아니다. 학사 조건이나 새로운 내용 질문으로 전환하면 기존 처리 흐름으로 진행한다.
+
+이 분류는 로컬 규칙 기반이며 문장의 모든 의미를 이해하는 분류기는 아니다. 혼합 질문에서 대상이 모호하면 관련 링크를 붙이지 않는다. 웹 크롤링, 실시간 링크 상태 점검, 링크 관리 API는 이번 범위에 포함하지 않는다.
 - 평가 사례의 `forbiddenAnswerPatterns`(정규식)는 답변 형식 위반을 검사하며 `forbiddenPhrases`(내용 금지 문구)와 따로 집계한다. 전화번호 데이터셋은 `소속:`/`업무명:` 필드 줄과 `|`를 형식 위반으로 본다.
 - 실행 중인 `bootRun`은 `backend/build/classes`를 읽으므로, 서버를 띄운 채 하는 테스트·평가는 `-PhsuBuildDir=build-verify`로 빌드 출력을 분리한다.
